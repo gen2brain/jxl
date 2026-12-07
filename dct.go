@@ -218,8 +218,138 @@ func idctColumns(n, m int, src []float32, srcStride int, dst []float32, dstStrid
 		}
 	}
 
-	for ; j < m; j++ {
-		idct1d(n, src[j:], srcStride, dst[j:], dstStride, tmp)
+	if j == m {
+		return
+	}
+
+	c := m - j
+	if n > 8 {
+		c = max(1, min(c, len(tmp)/(2*n)))
+	}
+
+	for ; j < m; j += c {
+		c = min(c, m-j)
+		idctBatch(n, c, src[j:], srcStride, dst[j:], dstStride, tmp)
+	}
+}
+
+// idctBatch runs the same n-point IDCT as idct1d on m adjacent columns at
+// once. Row k of the input is from[k*fromStride:][:m]; row k of the output
+// is to[k*toStride:][:m]. Each column sees exactly the arithmetic idct1d
+// does, so the results are bit-identical; walking whole rows keeps the
+// loads contiguous and drops idct1d's per-column recursion. tmp must hold
+// 2*n*m floats when n > 8. from and to may alias with equal strides.
+func idctBatch(n, m int, from []float32, fromStride int, to []float32, toStride int, tmp []float32) {
+	switch n {
+	case 1:
+		if &to[0] != &from[0] {
+			copy(to[:m], from[:m])
+		}
+
+		return
+	case 2:
+		f0, f1 := from[:m], from[fromStride:][:m]
+		t0, t1 := to[:m], to[toStride:][:m]
+
+		for j := range m {
+			a, b := f0[j], f1[j]
+			t0[j] = a + b
+			t1[j] = a - b
+		}
+
+		return
+	case 4:
+		f0, f1 := from[:m], from[fromStride:][:m]
+		f2, f3 := from[2*fromStride:][:m], from[3*fromStride:][:m]
+		t0, t1 := to[:m], to[toStride:][:m]
+		t2, t3 := to[2*toStride:][:m], to[3*toStride:][:m]
+
+		for j := range m {
+			a, b, c, d := idct4(f0[j], f1[j], f2[j], f3[j])
+			t0[j], t1[j], t2[j], t3[j] = a, b, c, d
+		}
+
+		return
+	case 8:
+		idctRows8(m, from, fromStride, to, toStride)
+
+		return
+	}
+
+	h := n / 2
+
+	for i := range h {
+		copy(tmp[i*m:(i+1)*m], from[2*i*fromStride:])
+		copy(tmp[(h+i)*m:(h+i+1)*m], from[(2*i+1)*fromStride:])
+	}
+
+	rest := tmp[n*m:]
+
+	idctColumns(h, m, tmp, m, tmp, m, rest)
+
+	for i := n - 1; i > h; i-- {
+		a, b := tmp[i*m:][:m], tmp[(i-1)*m:][:m]
+
+		for j := range a {
+			a[j] += b[j]
+		}
+	}
+
+	r := tmp[h*m:][:m]
+	for j := range r {
+		r[j] *= dctSqrt2
+	}
+
+	idctColumns(h, m, tmp[h*m:], m, tmp[h*m:], m, rest)
+
+	mul := dctMultipliers[bits.TrailingZeros(uint(n))]
+
+	for i := range h {
+		a, b := tmp[i*m:][:m], tmp[(h+i)*m:][:m]
+		lo, hi := to[i*toStride:][:m], to[(n-1-i)*toStride:][:m]
+		k := mul[i]
+
+		for j := range m {
+			in1, in2 := a[j], b[j]
+			lo[j] = k*in2 + in1
+			hi[j] = in1 - k*in2
+		}
+	}
+}
+
+// idctRows8 is idct8 applied to m adjacent columns.
+func idctRows8(m int, from []float32, fs int, to []float32, ts int) {
+	mu := dctMultipliers[3][:4]
+	m0, m1, m2, m3 := mu[0], mu[1], mu[2], mu[3]
+
+	f0, f1, f2, f3 := from[:m], from[fs:][:m], from[2*fs:][:m], from[3*fs:][:m]
+	f4, f5, f6, f7 := from[4*fs:][:m], from[5*fs:][:m], from[6*fs:][:m], from[7*fs:][:m]
+	t0, t1, t2, t3 := to[:m], to[ts:][:m], to[2*ts:][:m], to[3*ts:][:m]
+	t4, t5, t6, t7 := to[4*ts:][:m], to[5*ts:][:m], to[6*ts:][:m], to[7*ts:][:m]
+
+	for j := range m {
+		e0, e1, e2, e3 := idct4(f0[j], f2[j], f4[j], f6[j])
+
+		a4, a5, a6, a7 := f1[j], f3[j], f5[j], f7[j]
+
+		a7 += a6
+		a6 += a5
+		a5 += a4
+		a4 *= dctSqrt2
+
+		o0, o1, o2, o3 := idct4(a4, a5, a6, a7)
+
+		p0, p1 := m0*o0, m1*o1
+		p2, p3 := m2*o2, m3*o3
+
+		t0[j] = e0 + p0
+		t7[j] = e0 - p0
+		t1[j] = e1 + p1
+		t6[j] = e1 - p1
+		t2[j] = e2 + p2
+		t5[j] = e2 - p2
+		t3[j] = e3 + p3
+		t4[j] = e3 - p3
 	}
 }
 
