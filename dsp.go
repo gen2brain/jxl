@@ -15,6 +15,10 @@ var xybSRGB512Asm func(x, y, b *float32, n int, k *[29][16]float32)
 
 var gaborishAsm func(dst, top, mid, bot *float32, n int, k *[3][8]float32)
 
+// nrgba8Asm converts n samples (a multiple of eight) of three planes to
+// opaque 8-bit NRGBA, byte-for-byte as to8 would.
+var nrgba8Asm func(r, g, b *float32, dst *uint8, n int)
+
 var useIDCT8x8 bool
 
 var useIDCTCols bool

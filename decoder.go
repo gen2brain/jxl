@@ -1029,16 +1029,7 @@ func (d *decoder) planesImage(planes [][]float32) image.Image {
 
 		overRows(d.threads, h, func(y0, y1 int) {
 			for y := y0; y < y1; y++ {
-				rr, gr, br := r[y*w:][:w], g[y*w:][:w], b[y*w:][:w]
-				p := img.Pix[y*img.Stride:][:4*w]
-
-				for x := range rr {
-					q := p[x*4 : x*4+4 : x*4+4]
-					q[0] = to8(rr[x])
-					q[1] = to8(gr[x])
-					q[2] = to8(br[x])
-					q[3] = 255
-				}
+				nrgba8Row(img.Pix[y*img.Stride:][:4*w], r[y*w:][:w], g[y*w:][:w], b[y*w:][:w])
 			}
 		})
 
@@ -1067,4 +1058,22 @@ func (d *decoder) planesImage(planes [][]float32) image.Image {
 	})
 
 	return img
+}
+
+// nrgba8Row writes one row of opaque 8-bit NRGBA from three planes.
+func nrgba8Row(p []uint8, rr, gr, br []float32) {
+	x := 0
+
+	if n := len(rr) &^ 7; nrgba8Asm != nil && n > 0 {
+		nrgba8Asm(&rr[0], &gr[0], &br[0], &p[0], n)
+		x = n
+	}
+
+	for ; x < len(rr); x++ {
+		q := p[x*4 : x*4+4 : x*4+4]
+		q[0] = to8(rr[x])
+		q[1] = to8(gr[x])
+		q[2] = to8(br[x])
+		q[3] = 255
+	}
 }
