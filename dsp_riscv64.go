@@ -20,12 +20,16 @@ func xybSRGBRVV(x, y, b *float32, n int, k *[29][8]float32)
 //go:noescape
 func gaborishRVV(dst, top, mid, bot *float32, n int, k *[3][8]float32)
 
+//go:noescape
+func nrgba8RVV(red, green, blue *float32, dst *uint8, n int)
+
 func dspInit() {
 	epf0Asm = epf0RVV
 	epf1Asm = epf1RVV
 	epf2Asm = epf2RVV
 	xybSRGBAsm = xybSRGBRVV
 	gaborishAsm = gaborishRVV
+	nrgba8Asm = nrgba8RVV
 	useIDCTCols = true
 	useTranspose8 = true
 	useDequant = true
