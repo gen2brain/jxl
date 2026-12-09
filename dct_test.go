@@ -465,3 +465,33 @@ func TestUnscaledDCT2DInvertsScaled(t *testing.T) {
 		}
 	}
 }
+
+func TestIDCTBatchMatchesIDCT1D(t *testing.T) {
+	rng := rand.New(rand.NewPCG(3, 4))
+
+	for l := 0; l <= 6; l++ {
+		n := 1 << l
+
+		for m := 1; m <= 33; m++ {
+			src := make([]float32, n*m)
+			for i := range src {
+				src[i] = float32(rng.NormFloat64())
+			}
+
+			batch := make([]float32, n*m)
+			ref := make([]float32, n*m)
+
+			idctBatch(n, m, src, m, batch, m, make([]float32, 2*n*m))
+
+			for j := range m {
+				idct1d(n, src[j:], m, ref[j:], m, make([]float32, 2*n))
+			}
+
+			for i := range batch {
+				if batch[i] != ref[i] {
+					t.Fatalf("n=%d m=%d index %d: batch %g, idct1d %g", n, m, i, batch[i], ref[i])
+				}
+			}
+		}
+	}
+}
