@@ -30,6 +30,11 @@ type decoder struct {
 	frames     int
 	preview    bool
 	workers    []worker
+
+	// emitPlanes, when set, receives a displayed frame's planes directly
+	// whenever planesImage can convert them, skipping the interleaved
+	// float buffer decodeFrames otherwise builds for emit.
+	emitPlanes func(planes [][]float32, delay float64) (bool, error)
 }
 
 func newDecoder(r io.Reader, o Options) (*decoder, error) {
@@ -193,6 +198,13 @@ func decodeAll(r io.Reader, o Options) (*JXL, error) {
 
 	out := &JXL{Loops: d.loops(), Color: d.colorInfo()}
 
+	d.emitPlanes = func(p [][]float32, delay float64) (bool, error) {
+		out.Image = append(out.Image, d.planesImage(p))
+		out.Delay = append(out.Delay, delay)
+
+		return true, nil
+	}
+
 	err = d.decodeFrames(true, func(s []float32, delay float64) (bool, error) {
 		img, err := d.toImage(s)
 		if err != nil {
@@ -218,6 +230,12 @@ func decodeFirst(r io.Reader, o Options) (image.Image, ColorInfo, error) {
 	}
 
 	var img image.Image
+
+	d.emitPlanes = func(p [][]float32, _ float64) (bool, error) {
+		img = d.planesImage(p)
+
+		return false, nil
+	}
 
 	err = d.decodeFrames(true, func(s []float32, _ float64) (bool, error) {
 		img, err = d.toImage(s)
@@ -416,6 +434,24 @@ func (d *decoder) decodeFrames(reuse bool, emit func(samples []float32, delay fl
 			old := d.refs[f.hdr.saveAsReference]
 			d.refs[f.hdr.saveAsReference] = result
 			d.release(old, result)
+		}
+
+		if (f.hdr.isLast || f.hdr.duration > 0) && d.emitPlanes != nil && d.planesDirect() {
+			emitted++
+
+			more, err := d.emitPlanes(result.planes, f.hdr.delay(&m.anim))
+
+			d.release(result, nil)
+
+			if err != nil || !more {
+				return err
+			}
+
+			if f.hdr.isLast {
+				break
+			}
+
+			continue
 		}
 
 		if f.hdr.isLast || f.hdr.duration > 0 {
@@ -929,4 +965,106 @@ func decodeConfig(data []byte) (image.Config, error) {
 	}
 
 	return image.Config{Width: w, Height: h, ColorModel: d.hdr.meta.colorModel()}, nil
+}
+
+// planesDirect reports whether planesImage can build the output image
+// straight from the frame planes: no extra channels (so no alpha, spot
+// colours or black) and no orientation change.
+func (d *decoder) planesDirect() bool {
+	m := &d.hdr.meta
+
+	return len(m.extraChannels) == 0 && m.orient == orIdentity
+}
+
+// planesImage converts the planes of a frame that passes planesDirect to
+// the image toImage would build from the same samples interleaved.
+func (d *decoder) planesImage(planes [][]float32) image.Image {
+	m := &d.hdr.meta
+	w, h, _ := d.outputSize()
+	rect := image.Rect(0, 0, w, h)
+	deep := m.deepOutput()
+
+	if m.color.space == csGray {
+		src := planes[0]
+
+		if !deep {
+			img := image.NewGray(rect)
+
+			overRows(d.threads, h, func(y0, y1 int) {
+				for y := y0; y < y1; y++ {
+					row := src[y*w:][:w]
+					p := img.Pix[y*img.Stride:][:w]
+
+					for x, v := range row {
+						p[x] = to8(v)
+					}
+				}
+			})
+
+			return img
+		}
+
+		img := image.NewGray16(rect)
+
+		overRows(d.threads, h, func(y0, y1 int) {
+			for y := y0; y < y1; y++ {
+				row := src[y*w:][:w]
+				p := img.Pix[y*img.Stride:][:2*w]
+
+				for x, v := range row {
+					u := to16(v)
+					p[x*2] = uint8(u >> 8)
+					p[x*2+1] = uint8(u)
+				}
+			}
+		})
+
+		return img
+	}
+
+	r, g, b := planes[0], planes[1], planes[2]
+
+	if !deep {
+		img := image.NewNRGBA(rect)
+
+		overRows(d.threads, h, func(y0, y1 int) {
+			for y := y0; y < y1; y++ {
+				rr, gr, br := r[y*w:][:w], g[y*w:][:w], b[y*w:][:w]
+				p := img.Pix[y*img.Stride:][:4*w]
+
+				for x := range rr {
+					q := p[x*4 : x*4+4 : x*4+4]
+					q[0] = to8(rr[x])
+					q[1] = to8(gr[x])
+					q[2] = to8(br[x])
+					q[3] = 255
+				}
+			}
+		})
+
+		return img
+	}
+
+	img := image.NewNRGBA64(rect)
+
+	overRows(d.threads, h, func(y0, y1 int) {
+		for y := y0; y < y1; y++ {
+			rr, gr, br := r[y*w:][:w], g[y*w:][:w], b[y*w:][:w]
+			p := img.Pix[y*img.Stride:][:8*w]
+
+			for x := range rr {
+				q := p[x*8 : x*8+8 : x*8+8]
+
+				for c, v := range [3]float32{rr[x], gr[x], br[x]} {
+					u := to16(v)
+					q[c*2] = uint8(u >> 8)
+					q[c*2+1] = uint8(u)
+				}
+
+				q[6], q[7] = 0xff, 0xff
+			}
+		}
+	})
+
+	return img
 }
