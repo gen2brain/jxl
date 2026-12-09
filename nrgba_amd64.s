@@ -18,10 +18,6 @@ DATA nrgbaK<>+96(SB)/8, $0xffffffffffffffff
 DATA nrgbaK<>+104(SB)/8, $0xffffffffffffffff
 GLOBL nrgbaK<>(SB), RODATA|NOPTR, $112
 
-// CHAN converts eight floats at (P) to eight bytes in the low half of X(O),
-// exactly as to8: clamp to [0, 1] (MAXPS/MINPS with the sample first turn
-// NaN into 0, which to8 also yields), widen to float64, multiply by 255
-// (exact), add 0.5, truncate.
 #define CHAN(P, O) \
 	VMOVUPS (P), Y0                \
 	VMAXPS  Y12, Y0, Y0            \
@@ -40,8 +36,7 @@ GLOBL nrgbaK<>(SB), RODATA|NOPTR, $112
 
 // func nrgba8AVX2(red, green, blue *float32, dst *uint8, n int)
 //
-// Converts n samples of three planes to opaque 8-bit NRGBA, eight pixels
-// per iteration. n is a multiple of eight.
+// Opaque 8-bit NRGBA from three planes, n a multiple of eight.
 TEXT ·nrgba8AVX2(SB), NOSPLIT, $0-40
 	MOVQ red+0(FP), SI
 	MOVQ green+8(FP), DI

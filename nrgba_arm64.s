@@ -15,9 +15,6 @@
 #define XTN28H(Vd, Vn)     WORD $(0x4e612800 | ((Vn) << 5) | (Vd))
 #define XTN8B(Vd, Vn)      WORD $(0x0e212800 | ((Vn) << 5) | (Vd))
 
-// HALF converts the four floats in V(S) to four uint32 in V(Q) exactly as
-// to8 does: clamp to [0, 1] (NaN stays NaN and converts to 0), widen to
-// float64, multiply by 255 (exact in float64), add 0.5, truncate.
 #define HALF(S, Q)          \
 	FMAX4S(S, S, 28)    \
 	FMIN4S(S, S, 29)    \
@@ -32,7 +29,6 @@
 	XTN2S(Q, 20)        \
 	XTN24S(Q, 21)
 
-// CHAN narrows eight floats in V(A), V(B) to eight bytes in the low half of V(O).
 #define CHAN(A, B, O) \
 	HALF(A, 24)   \
 	HALF(B, 25)   \
@@ -52,8 +48,7 @@ GLOBL nrgbaK<>(SB), RODATA|NOPTR, $48
 
 // func nrgba8NEON(red, green, blue *float32, dst *uint8, n int)
 //
-// Converts n samples of three planes to opaque 8-bit NRGBA, eight pixels
-// per iteration. n is a multiple of eight.
+// Opaque 8-bit NRGBA from three planes, n a multiple of eight.
 TEXT ·nrgba8NEON(SB), NOSPLIT, $0-40
 	MOVD red+0(FP), R0
 	MOVD green+8(FP), R1

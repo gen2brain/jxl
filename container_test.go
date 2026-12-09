@@ -686,10 +686,14 @@ func TestImageAlpha(t *testing.T) {
 		ec.alphaAssociated = tc.associated
 		d.hdr.meta.extraChannels = []extraChannelInfo{ec}
 
-		img, err := d.toImage(samples)
-		if err != nil {
-			t.Fatalf("%s: %v", tc.name, err)
+		planes := make([][]float32, 4)
+		for c := range planes {
+			for x := range 3 {
+				planes[c] = append(planes[c], samples[x*4+c])
+			}
 		}
+
+		img := d.toImage(planes)
 
 		for x, want := range tc.want {
 			if got := rawNRGBA64(img, x, 0); got != want {

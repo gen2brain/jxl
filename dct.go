@@ -233,12 +233,6 @@ func idctColumns(n, m int, src []float32, srcStride int, dst []float32, dstStrid
 	}
 }
 
-// idctBatch runs the same n-point IDCT as idct1d on m adjacent columns at
-// once. Row k of the input is from[k*fromStride:][:m]; row k of the output
-// is to[k*toStride:][:m]. Each column sees exactly the arithmetic idct1d
-// does, so the results are bit-identical; walking whole rows keeps the
-// loads contiguous and drops idct1d's per-column recursion. tmp must hold
-// 2*n*m floats when n > 8. from and to may alias with equal strides.
 func idctBatch(n, m int, from []float32, fromStride int, to []float32, toStride int, tmp []float32) {
 	switch n {
 	case 1:
@@ -317,7 +311,6 @@ func idctBatch(n, m int, from []float32, fromStride int, to []float32, toStride 
 	}
 }
 
-// idctRows8 is idct8 applied to m adjacent columns.
 func idctRows8(m int, from []float32, fs int, to []float32, ts int) {
 	mu := dctMultipliers[3][:4]
 	m0, m1, m2, m3 := mu[0], mu[1], mu[2], mu[3]
