@@ -5,9 +5,10 @@
 // [EncodeOptions.Lossless] is set. An alpha channel is always kept losslessly.
 //
 // [DecodeExif] parses the Exif metadata of a file, while [RawExif] and
-// [RawXMP] return the payloads whole. All three report [ErrNoExif] or
-// [ErrNoXMP] when the file carries no such box, and [ErrUnsupported] when it
-// carries one Brotli compressed.
+// [RawXMP] return the payloads whole, decompressing boxes the file stores
+// Brotli compressed. All three report [ErrNoExif] or [ErrNoXMP] when the file
+// carries no such box. [BrotliDecode] decompresses the payload of a brob box
+// for callers that read the container boxes themselves.
 package jxl
 
 import (
@@ -52,6 +53,27 @@ type Options struct {
 	// MaxFrames bounds the frames a decode reads from a codestream. Zero
 	// means DefaultMaxFrames; a negative value removes the limit.
 	MaxFrames int
+	// PreferredColor is the colour encoding to render XYB-encoded images
+	// in, for example SRGB(), instead of the one the codestream signals.
+	// WantICC must be false. The image keeps its own number of channels
+	// whatever Space says, but a Gray encoding needs no primaries, and an
+	// RGB image rendered in one uses sRGB primaries. As with a signalled
+	// encoding, a gray image is rendered in linear sRGB when the white point
+	// is not D65. It does not apply to images not XYB encoded, whose samples
+	// are decoded in their own colour space. ColorInfo reports the encoding
+	// the samples are in.
+	PreferredColor *ColorEncoding
+	// PackedRGB makes 8-bit color images without alpha decode to *RGB,
+	// three bytes per pixel, instead of *image.NRGBA.
+	PackedRGB bool
+	// KeepOrientation returns the pixels as stored, without applying the
+	// codestream orientation that DecodeHeader reports.
+	KeepOrientation bool
+	// Force16Bit decodes images of 8 bits or fewer to the same 16-bit types
+	// as deeper images, *image.NRGBA64 or *image.Gray16, keeping the
+	// precision of the decoder's float samples for callers that convert
+	// colors after decoding. It takes precedence over PackedRGB.
+	Force16Bit bool
 }
 
 func options(opts []Options) Options {
@@ -67,12 +89,27 @@ func options(opts []Options) Options {
 }
 
 // ColorInfo reports the color space of the decoded samples, as CICP code
-// points or as the ICC profile the codestream carried.
+// points, as a full ColorEncoding, or as the ICC profile the codestream
+// carried.
+//
+// XYB-encoded images are rendered by the decoder, so ColorInfo describes the
+// space they were rendered in rather than the one the codestream signals.
 type ColorInfo struct {
+	// Primaries and Transfer are CICP (ITU-T H.273) code points, 2 for
+	// unspecified when CICP cannot express the encoding, as with custom
+	// primaries, a white point the primaries code does not imply, most pure
+	// gamma transfers and ICC profiles. Encoding has the complete encoding.
 	Primaries uint16
 	Transfer  uint16
 	Matrix    uint16
-	ICCP      []byte
+	// ICCP is the ICC profile of the samples, set when Encoding.WantICC is.
+	ICCP []byte
+	// Encoding is the colour encoding of the samples.
+	Encoding ColorEncoding
+	// OriginalICCP is the ICC profile of an XYB-encoded image whose samples
+	// the decoder rendered in the space Encoding describes instead. It is
+	// the colour space of the original image, not of the samples.
+	OriginalICCP []byte
 }
 
 // JXL is every frame of a file, with the delay of each in seconds.
@@ -95,7 +132,8 @@ type Float struct {
 }
 
 // Decode reads a JPEG XL image as *image.NRGBA, or *image.NRGBA64 above 8
-// bits. Grayscale without alpha gives *image.Gray or *image.Gray16.
+// bits. Grayscale without alpha gives *image.Gray or *image.Gray16, and with
+// Options.PackedRGB opaque 8-bit color gives *RGB.
 func Decode(r io.Reader, opts ...Options) (image.Image, error) {
 	img, _, err := DecodeColor(r, opts...)
 
@@ -118,28 +156,9 @@ func DecodeFloat(r io.Reader, opts ...Options) (*Float, error) {
 	return decodeFloat(r, options(opts))
 }
 
-const configChunk = 1 << 12
-
 // DecodeConfig reads the dimensions and color model without decoding pixels.
 func DecodeConfig(r io.Reader) (image.Config, error) {
-	var buf []byte
-
-	for size := configChunk; ; size *= 4 {
-		have := len(buf)
-
-		buf = append(buf, make([]byte, size-have)...)
-		n, err := io.ReadFull(r, buf[have:])
-		buf = buf[:have+n]
-
-		cfg, cerr := decodeConfig(buf)
-		if cerr == nil {
-			return cfg, nil
-		}
-
-		if err != nil {
-			return image.Config{}, cerr
-		}
-	}
+	return readGrowing(r, decodeConfig)
 }
 
 func decode(r io.Reader) (image.Image, error) { return Decode(r) }

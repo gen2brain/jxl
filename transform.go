@@ -114,12 +114,17 @@ func naturalCoeffOrder(t hfTransform) []uint32 {
 	return out
 }
 
-var naturalOrders [numOrders][]uint32
+// naturalOrders are the default coefficient orders, by order ID.
+var naturalOrders = lazy[[numOrders][]uint32]{build: makeNaturalOrders}
 
-func init() {
+func makeNaturalOrders() *[numOrders][]uint32 {
+	var orders [numOrders][]uint32
+
 	for i, t := range orderTransform {
-		naturalOrders[i] = naturalCoeffOrder(t)
+		orders[i] = naturalCoeffOrder(t)
 	}
+
+	return &orders
 }
 
 func idct2Top(s int, in, out []float32) {

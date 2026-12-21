@@ -77,3 +77,34 @@ loop:
 
 done:
 	RET
+
+// func rgb8NEON(red, green, blue *float32, dst *uint8, n int)
+//
+// Packed 8-bit RGB from three planes, n a multiple of eight.
+TEXT ·rgb8NEON(SB), NOSPLIT, $0-40
+	MOVD red+0(FP), R0
+	MOVD green+8(FP), R1
+	MOVD blue+16(FP), R2
+	MOVD dst+24(FP), R3
+	MOVD n+32(FP), R4
+
+	LSR  $3, R4
+	CBZ  R4, rgbdone
+
+	MOVD $nrgbaK<>(SB), R5
+	VLD1 (R5), [V29.D2, V30.D2, V31.D2]
+	VEOR V28.B16, V28.B16, V28.B16
+
+rgbloop:
+	VLD1.P 32(R0), [V0.S4, V1.S4]
+	VLD1.P 32(R1), [V2.S4, V3.S4]
+	VLD1.P 32(R2), [V4.S4, V5.S4]
+	CHAN(0, 1, 16)
+	CHAN(2, 3, 17)
+	CHAN(4, 5, 18)
+	VST3.P [V16.B8, V17.B8, V18.B8], 24(R3)
+	SUBS $1, R4
+	BNE  rgbloop
+
+rgbdone:
+	RET

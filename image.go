@@ -44,7 +44,7 @@ func (m *imageMetadata) colorModel() color.Model {
 }
 
 func (d *decoder) rowLayout(y, w, h, ow int) (int, int) {
-	o := d.hdr.meta.orient
+	o := d.orientation()
 	if o == orIdentity {
 		return y * w, 1
 	}
@@ -60,7 +60,7 @@ func (d *decoder) toImage(planes [][]float32) image.Image {
 	gray := m.color.space == csGray
 	alpha := m.alphaIndex()
 	color := m.colorChannels()
-	deep := m.deepOutput()
+	deep := m.deepOutput() || d.opts.Force16Bit
 	premul := alpha >= 0 && m.extraChannels[alpha].alphaAssociated
 
 	w, h := int(d.hdr.size.xsize), int(d.hdr.size.ysize)
@@ -168,6 +168,33 @@ func (d *decoder) toImage(planes [][]float32) image.Image {
 					i := (o + x*step) * 2
 					img.Pix[i] = uint8(u >> 8)
 					img.Pix[i+1] = uint8(u)
+				}
+			}
+		})
+
+		return img
+
+	case !deep && alpha < 0 && d.opts.PackedRGB:
+		img := NewRGB(rect)
+
+		overRows(d.threads, h, func(y0, y1 int) {
+			buf := scratch()
+
+			for y := y0; y < y1; y++ {
+				c, _ := rows(y, buf)
+				o, step := d.rowLayout(y, w, h, ow)
+
+				if step == 1 {
+					rgb8Row(img.Pix[o*3:][:3*w], c[0], c[1], c[2])
+
+					continue
+				}
+
+				for x := range w {
+					q := img.Pix[(o+x*step)*3:][:3]
+					q[0] = to8(c[0][x])
+					q[1] = to8(c[1][x])
+					q[2] = to8(c[2][x])
 				}
 			}
 		})

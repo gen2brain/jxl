@@ -11,7 +11,7 @@ func (r *bitReader) enum() uint32 {
 func (r *bitReader) str() string {
 	n := int(r.u32(dVal(0), dBits(4), dBitsOff(5, 16), dBitsOff(10, 48)))
 	if n > r.left()/8 {
-		r.setErr(ErrInvalid)
+		r.truncate()
 
 		return ""
 	}
@@ -48,7 +48,7 @@ func (r *bitReader) extensions() {
 	}
 
 	if total > uint64(r.left()) {
-		r.setErr(ErrInvalid)
+		r.truncate()
 
 		return
 	}

@@ -118,8 +118,14 @@ func iccContext(out []byte, b1, b2 uint8) int {
 
 func readICCStream(r *bitReader) []byte {
 	n := r.u64()
-	if n > 1<<24 || int(n) > r.left() {
+	if n > 1<<24 {
 		r.setErr(ErrInvalid)
+
+		return nil
+	}
+
+	if int(n) > r.left() {
+		r.truncate()
 
 		return nil
 	}

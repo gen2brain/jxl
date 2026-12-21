@@ -1,9 +1,6 @@
 package jxl
 
-import (
-	"math"
-	"math/bits"
-)
+import "math/bits"
 
 const (
 	blockSize      = blockDim * blockDim
@@ -13,63 +10,12 @@ const (
 	dctSqrt2       = 1.41421356237
 )
 
-var (
-	dctMultipliers [9][]float32
-	dctResample    [6][]float32
-	idctConsts     [31][8]float32
-	fdctConsts     [35][8]float32
-)
-
 const (
 	fdctInv8  = 31
 	fdctInv16 = 32
 	fdctInv32 = 33
 	fdctOne   = 34
 )
-
-func init() {
-	for l := 1; l <= 8; l++ {
-		n := 1 << l
-		m := make([]float32, n/2)
-
-		for i := range m {
-			m[i] = float32(1 / (2 * math.Cos((float64(i)+0.5)*math.Pi/float64(n))))
-		}
-
-		dctMultipliers[l] = m
-	}
-
-	for l := 0; l <= 5; l++ {
-		n := 1 << l
-		s := make([]float32, n)
-
-		for i := range s {
-			f := float64(i) * math.Pi / float64(n)
-			s[i] = float32(1 / (math.Cos(f/16) * math.Cos(f/8) * math.Cos(f/4)))
-		}
-
-		dctResample[l] = s
-	}
-
-	c := append([]float32{dctSqrt2}, dctMultipliers[2]...)
-	c = append(c, dctMultipliers[3]...)
-	c = append(c, dctMultipliers[4]...)
-	c = append(c, dctMultipliers[5]...)
-
-	for i, v := range c {
-		for j := range idctConsts[i] {
-			idctConsts[i][j] = v
-		}
-	}
-
-	copy(fdctConsts[:len(idctConsts)], idctConsts[:])
-
-	for i, v := range [4]float32{1.0 / 8, 1.0 / 16, 1.0 / 32, 1} {
-		for j := range fdctConsts[fdctInv8+i] {
-			fdctConsts[fdctInv8+i][j] = v
-		}
-	}
-}
 
 func idct4(a0, a1, a2, a3 float32) (float32, float32, float32, float32) {
 	m := dctMultipliers[2]

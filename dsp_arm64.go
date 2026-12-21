@@ -27,6 +27,7 @@ func dspInit() {
 	xybSRGBAsm = xybSRGBNEON
 	gaborishAsm = gaborishNEON
 	nrgba8Asm = nrgba8NEON
+	rgb8Asm = rgb8NEON
 	useIDCTCols = true
 	useTranspose8 = true
 	useDequant = true
@@ -38,6 +39,9 @@ func idct8x8([]float32) bool { return false }
 
 //go:noescape
 func nrgba8NEON(red, green, blue *float32, dst *uint8, n int)
+
+//go:noescape
+func rgb8NEON(red, green, blue *float32, dst *uint8, n int)
 
 //go:noescape
 func idct8Cols8NEON(src *float32, srcStride int, dst *float32, dstStride int, k *[31][8]float32, tmp *float32)

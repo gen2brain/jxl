@@ -46,3 +46,27 @@ jobs:
     - name: Build wasm
       if: matrix.os == 'ubuntu-latest'
       run: GOOS=js GOARCH=wasm go build ./...
+  riscv64:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CGO_ENABLED: 0
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v7
+    - name: Install Go
+      uses: actions/setup-go@v7
+      with:
+        go-version: 1.26.x
+    - name: Install QEMU
+      run: sudo apt-get update && sudo apt-get install -y qemu-user
+    # RVA23 allows a vector length of 128 bits, four float32s, so the RVV
+    # kernels need two passes over eight columns. The full suite is too slow
+    # under emulation; these tests check every kernel against Go and decode the
+    # reference streams. QEMU's max CPU is used because older QEMU releases
+    # have no rva23s64 model.
+    - name: Test riscv64 RVV at VLEN 128
+      env:
+        GOARCH: riscv64
+        GORISCV64: rva23u64
+      run: go test -exec 'qemu-riscv64 -cpu max,vlen=128' -run 'AsmMatchesGo|DCT|TransformFromPixels|AgainstReference|PackedRGB' ./...

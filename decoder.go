@@ -1,6 +1,7 @@
 package jxl
 
 import (
+	"errors"
 	"image"
 	"io"
 	"math"
@@ -14,16 +15,19 @@ type refFrame struct {
 }
 
 type decoder struct {
-	opts     Options
-	threads  int
-	hdr      fileHeader
-	iccp     []byte
-	arena    arena
-	src      *source
-	used     int
-	refs     [4]*canvas
-	preCT    [4]*refFrame
-	lfFrames [4]*refFrame
+	opts    Options
+	threads int
+	hdr     fileHeader
+	iccp    []byte
+	// preferred is the colour encoding to render XYB in, nil for the
+	// signalled one.
+	preferred *colorEncoding
+	arena     arena
+	src       *source
+	used      int
+	refs      [4]*canvas
+	preCT     [4]*refFrame
+	lfFrames  [4]*refFrame
 
 	visible    int
 	nonvisible int
@@ -33,14 +37,32 @@ type decoder struct {
 }
 
 func newDecoder(r io.Reader, o Options) (*decoder, error) {
-	return newSourceDecoder(newSource(r, nil), o, false)
+	return newSourceDecoder(newSource(r, nil), o, readFull)
 }
 
 func newBytesDecoder(data []byte, o Options) (*decoder, error) {
-	return newSourceDecoder(newSource(nil, data), o, false)
+	return newSourceDecoder(newSource(nil, data), o, readFull)
 }
 
-func newSourceDecoder(s *source, o Options, partial bool) (*decoder, error) {
+// errNeedMore is a failure to read the headers from the start of a file that
+// more of the file could cure.
+var errNeedMore = errors.New("jxl: need more data")
+
+// readMode says how much of a file newSourceDecoder reads.
+type readMode int
+
+const (
+	// readFull prepares to decode the whole file.
+	readFull readMode = iota
+	// readConfig reads the headers from what may be only the start of a file.
+	readConfig
+	// readHeader also reads the ICC profile from the start of a file.
+	readHeader
+)
+
+func newSourceDecoder(s *source, o Options, mode readMode) (*decoder, error) {
+	partial := mode != readFull
+
 	s.need(len(sigContainer))
 
 	if s.fail != nil {
@@ -53,6 +75,15 @@ func newSourceDecoder(s *source, o Options, partial bool) (*decoder, error) {
 	}
 
 	d := &decoder{opts: o, threads: numThreads(o.Threads)}
+
+	if o.PreferredColor != nil {
+		c, err := privateEncoding(o.PreferredColor)
+		if err != nil {
+			return nil, err
+		}
+
+		d.preferred = &c
+	}
 
 	level := 5
 
@@ -86,7 +117,7 @@ func newSourceDecoder(s *source, o Options, partial bool) (*decoder, error) {
 		if err == nil {
 			d.hdr = hdr
 
-			if !partial && hdr.meta.color.wantICC {
+			if mode != readConfig && hdr.meta.color.wantICC {
 				encoded := readICCStream(br)
 
 				if err = br.err(); err == nil {
@@ -120,6 +151,10 @@ func newSourceDecoder(s *source, o Options, partial bool) (*decoder, error) {
 		if !s.more() {
 			if s.fail != nil {
 				return nil, s.fail
+			}
+
+			if partial && br.truncated() {
+				return nil, errNeedMore
 			}
 
 			return nil, err
@@ -226,25 +261,108 @@ func decodeFirst(r io.Reader, o Options) (image.Image, ColorInfo, error) {
 	return img, d.colorInfo(), nil
 }
 
+// outputEncoding is the colour encoding of the samples the decoder returns.
+// XYB is rendered in the preferred colour space if there is one, else in the
+// signalled one, but in linear sRGB when that is an ICC profile or a gray
+// with a white point other than D65.
+func (d *decoder) outputEncoding() colorEncoding {
+	c := d.hdr.meta.color
+
+	if !d.hdr.meta.xybEncoded {
+		return c
+	}
+
+	if d.preferred != nil {
+		space := c.space
+		c = *d.preferred
+		c.space = space
+	}
+
+	if !c.wantICC && (c.space != csGray || c.white == wpD65) {
+		return c
+	}
+
+	out := defaultColorEncoding()
+	out.space = c.space
+	out.tf = customTF{tf: tfLinear}
+
+	return out
+}
+
 func (d *decoder) colorInfo() ColorInfo {
-	c := &d.hdr.meta.color
+	c := d.outputEncoding()
 
 	info := ColorInfo{
-		Primaries: uint16(c.prim),
-		Transfer:  uint16(c.tf.tf),
-		Matrix:    0,
-		ICCP:      d.iccp,
+		Primaries: cicpPrimaries(&c),
+		Transfer:  cicpTransfer(&c),
+		Encoding:  publicEncoding(c),
 	}
 
 	if c.space == csGray {
 		info.Matrix = 2
+	}
 
-		if d.hdr.meta.xybEncoded && !c.wantICC && c.white != wpD65 {
-			info.Transfer = uint16(tfLinear)
-		}
+	if c.wantICC {
+		info.ICCP = d.iccp
+	} else if d.hdr.meta.color.wantICC {
+		info.OriginalICCP = d.iccp
 	}
 
 	return info
+}
+
+// CICP code points that JPEG XL has no enumerated value for.
+const (
+	cicpUnspecified = 2
+	cicpP3D65       = 12
+	cicpGamma22     = 4
+	cicpGamma28     = 5
+)
+
+func cicpPrimaries(c *colorEncoding) uint16 {
+	if c.wantICC {
+		return cicpUnspecified
+	}
+
+	if c.space == csGray {
+		if c.white == wpD65 {
+			return uint16(prSRGB)
+		}
+
+		return cicpUnspecified
+	}
+
+	switch {
+	case c.prim == prSRGB && c.white == wpD65, c.prim == prBT2100 && c.white == wpD65:
+		return uint16(c.prim)
+	case c.prim == prP3 && c.white == wpDCI:
+		return uint16(prP3)
+	case c.prim == prP3 && c.white == wpD65:
+		return cicpP3D65
+	}
+
+	return cicpUnspecified
+}
+
+func cicpTransfer(c *colorEncoding) uint16 {
+	if c.wantICC {
+		return cicpUnspecified
+	}
+
+	if !c.tf.haveGamma {
+		return uint16(c.tf.tf)
+	}
+
+	switch c.tf.gamma {
+	case (gammaMul*10 + 11) / 22:
+		return cicpGamma22
+	case (gammaMul*10 + 14) / 28:
+		return cicpGamma28
+	case gammaMul:
+		return uint16(tfLinear)
+	}
+
+	return cicpUnspecified
 }
 
 func decodeFloat(r io.Reader, o Options) (*Float, error) {
@@ -318,11 +436,20 @@ func (d *decoder) outputSize() (int, int, int) {
 	m := &d.hdr.meta
 
 	w, h := int(d.hdr.size.xsize), int(d.hdr.size.ysize)
-	if m.orient.transposing() {
+	if d.orientation().transposing() {
 		w, h = h, w
 	}
 
 	return w, h, m.colorChannels() + len(m.extraChannels)
+}
+
+// orientation is the orientation the decoder applies to its output.
+func (d *decoder) orientation() orientation {
+	if d.opts.KeepOrientation {
+		return orIdentity
+	}
+
+	return d.hdr.meta.orient
 }
 
 func (d *decoder) loops() int {
@@ -803,7 +930,9 @@ func (d *decoder) xybToRGB(planes [][]float32, w, h int) error {
 	intensity := d.hdr.meta.tone.intensityTarget
 	p := newXYBParams(&d.hdr.transform.opsin, intensity)
 
-	mat, out, ok := xybOutputFor(&d.hdr.meta.color, p.mat, intensity)
+	enc := d.outputEncoding()
+
+	mat, out, ok := xybOutputFor(&enc, p.mat, intensity)
 	if !ok {
 		return ErrInvalid
 	}
@@ -874,7 +1003,7 @@ func (d *decoder) xybToRGB(planes [][]float32, w, h int) error {
 }
 
 func decodeConfig(data []byte) (image.Config, error) {
-	d, err := newSourceDecoder(newSource(nil, data), options([]Options{{Level: 10}}), true)
+	d, err := newSourceDecoder(newSource(nil, data), options([]Options{{Level: 10}}), readConfig)
 	if err != nil {
 		return image.Config{}, err
 	}
@@ -888,13 +1017,13 @@ func decodeConfig(data []byte) (image.Config, error) {
 }
 
 func (d *decoder) interleave(planes [][]float32) []float32 {
-	m := &d.hdr.meta
 	w, h := int(d.hdr.size.xsize), int(d.hdr.size.ysize)
 	ow, _, channels := d.outputSize()
 
 	interleaved := make([]float32, w*h*channels)
+	orient := d.orientation()
 
-	if m.orient == orIdentity {
+	if orient == orIdentity {
 		overRows(d.threads, h, func(y0, y1 int) {
 			lo, hi := y0*w, y1*w
 
@@ -916,7 +1045,7 @@ func (d *decoder) interleave(planes [][]float32) []float32 {
 		overRows(d.threads, h, func(y0, y1 int) {
 			for y := y0; y < y1; y++ {
 				for x := range w {
-					ox, oy := m.orient.displayPixel(x, y, w, h)
+					ox, oy := orient.displayPixel(x, y, w, h)
 					dst := (oy*ow + ox) * channels
 
 					for c := range channels {

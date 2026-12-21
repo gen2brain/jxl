@@ -381,14 +381,6 @@ func (c *valueCounts) entries(out []histEntry) []histEntry {
 
 const log2TableSize = 1 << 12
 
-var log2Table = func() (t [log2TableSize]float64) {
-	for i := 1; i < len(t); i++ {
-		t[i] = math.Log2(float64(i))
-	}
-
-	return t
-}()
-
 func log2Int(n uint64) float64 {
 	if n < log2TableSize {
 		return log2Table[n]

@@ -39,7 +39,6 @@ func newEncodeFrame(m *imageMetadata, t *customTransformData, w, h int) (*frame,
 
 	v := f.vardct
 
-	v.dq.tables = libraryTables
 	v.bctx = blockContextMap{contextMap: defaultBlockContextMap, numLFContexts: 1, numContexts: 15}
 	v.cmap = defaultColorCorrelation()
 	v.numHistograms = 1
@@ -50,7 +49,7 @@ func newEncodeFrame(m *imageMetadata, t *customTransformData, w, h int) (*frame,
 
 	for o := range numOrders {
 		for c := range 3 {
-			v.passes[0].orders[3*o+c] = naturalOrders[o]
+			v.passes[0].orders[3*o+c] = naturalOrders.get()[o]
 		}
 	}
 
@@ -150,7 +149,7 @@ func (f *frame) blockCost(s *dctScratch, t hfTransform, bx, by int, lf *[3][]flo
 	v.quantizeBlock(s, t, v.quant.invGlobalScale(), uint32(v.rawQuant[by*v.bw+bx]),
 		v.cmap.yToX(0), v.cmap.yToB(0), numCoeffs, 0)
 
-	order := naturalOrders[hfShapeID[t]]
+	order := naturalOrders.get()[hfShapeID[t]]
 	rate := 0.0
 
 	for c := range 3 {
@@ -376,7 +375,7 @@ func (f *frame) transformGroup(s *dctScratch, g int) bool {
 			v.quantizeBlock(s, t, v.quant.invGlobalScale(), uint32(v.rawQuant[pos]),
 				v.cmap.yToX(0), v.cmap.yToB(0), numCoeffs, offset)
 
-			order := naturalOrders[hfShapeID[t]]
+			order := naturalOrders.get()[hfShapeID[t]]
 
 			for c := range 3 {
 				for k := range cx * cy {
@@ -1001,14 +1000,6 @@ func qualityToDistance(q int) float32 {
 
 	return 53.0/3000*f*f - 23.0/20*f + 25
 }
-
-var srgb8Linear = func() (t [256]float32) {
-	for i := range t {
-		t[i] = srgbToLinear(float32(i*257) / 65535)
-	}
-
-	return t
-}()
 
 func linearFrom16(v uint32) float32 {
 	if v>>8 == v&0xff {

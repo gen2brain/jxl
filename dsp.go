@@ -17,6 +17,8 @@ var gaborishAsm func(dst, top, mid, bot *float32, n int, k *[3][8]float32)
 
 var nrgba8Asm func(r, g, b *float32, dst *uint8, n int)
 
+var rgb8Asm func(r, g, b *float32, dst *uint8, n int)
+
 var useIDCT8x8 bool
 
 var useIDCTCols bool

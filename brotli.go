@@ -1,5 +1,7 @@
 package jxl
 
+import "math"
+
 const (
 	brotliCommandSymbols   = 704
 	brotliBlockLenSymbols  = 26
@@ -44,7 +46,13 @@ type brotliCommand struct {
 	implicitZero             bool
 }
 
-var brotliCommandCode = func() (t [brotliCommandSymbols]brotliCommand) {
+// brotliCommandCode splits each command code into its insert and copy
+// lengths.
+var brotliCommandCode = lazy[[brotliCommandSymbols]brotliCommand]{build: makeBrotliCommandCode}
+
+func makeBrotliCommandCode() *[brotliCommandSymbols]brotliCommand {
+	var t [brotliCommandSymbols]brotliCommand
+
 	insertBits := [24]uint8{
 		0, 0, 0, 0, 0, 0, 1, 1, 2, 2, 3, 3,
 		4, 4, 5, 5, 6, 7, 8, 9, 10, 12, 14, 24,
@@ -83,8 +91,8 @@ var brotliCommandCode = func() (t [brotliCommandSymbols]brotliCommand) {
 		}
 	}
 
-	return t
-}()
+	return &t
+}
 
 type brotliGroup struct {
 	trees []huffTable
@@ -164,6 +172,20 @@ type brotliDecoder struct {
 	bits   int
 	dist   [4]uint32
 	idx    uint32
+}
+
+// BrotliDecode decompresses a Brotli stream (RFC 7932), such as the payload of
+// a brob box that follows its four-byte box type. It returns ErrUnsupported
+// rather than produce more than maxSize bytes, or for a stream that uses the
+// large window extension, and ErrInvalid for a malformed stream. A negative
+// maxSize removes the limit, which leaves the caller open to decompression
+// bombs.
+func BrotliDecode(src []byte, maxSize int) ([]byte, error) {
+	if maxSize < 0 {
+		maxSize = math.MaxInt
+	}
+
+	return brotliDecode(src, maxSize)
 }
 
 // brotliDecode decompresses a brotli stream, refusing output past max bytes.
@@ -548,6 +570,7 @@ func (d *brotliDecoder) commands(length int, literal, insert, distance *brotliBl
 ) {
 	r := d.r
 	end := len(d.out) + length
+	codes := brotliCommandCode.get()
 
 	for len(d.out) < end {
 		if insert.count == 0 {
@@ -563,7 +586,7 @@ func (d *brotliDecoder) commands(length int, literal, insert, distance *brotliBl
 			return
 		}
 
-		cmd := brotliCommandCode[code]
+		cmd := codes[code]
 
 		n := int(cmd.insertOffset) + int(r.bits(int(cmd.insertBits)))
 		copyLen := int(cmd.copyOffset) + int(r.bits(int(cmd.copyBits)))

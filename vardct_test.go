@@ -16,7 +16,6 @@ func testVarDCT(biases [4]float32) *varDCT {
 
 	xqm, bqm := float32(3), float32(2)
 
-	v.dq.tables = libraryTables
 	v.xdm = powf(1/1.25, xqm-2)
 	v.bdm = powf(1/1.25, bqm-2)
 
@@ -209,7 +208,6 @@ func testFrame(w, h int) *frame {
 
 	v := f.vardct
 
-	v.dq.tables = libraryTables
 	v.bctx = blockContextMap{contextMap: defaultBlockContextMap, numLFContexts: 1, numContexts: 15}
 	v.cmap = colorCorrelation{factor: defaultColorFactor, baseB: 1}
 	v.quant = quantizerParams{globalScale: 4096, quantLF: 16}
@@ -221,7 +219,7 @@ func testFrame(w, h int) *frame {
 
 	for o := range numOrders {
 		for c := range 3 {
-			v.passes[0].orders[3*o+c] = naturalOrders[o]
+			v.passes[0].orders[3*o+c] = naturalOrders.get()[o]
 		}
 	}
 
@@ -330,7 +328,7 @@ func TestACGroupRoundTrip(t *testing.T) {
 
 			for _, b := range blocks {
 				cx, cy := b.t.blocks()
-				order := naturalOrders[hfShapeID[b.t]]
+				order := naturalOrders.get()[hfShapeID[b.t]]
 
 				for k := range cx * cy {
 					want[c][b.offset+int(order[k])] = 0
@@ -553,7 +551,7 @@ func TestQuantizerParamsAreShortest(t *testing.T) {
 func TestDequantMatricesWrite(t *testing.T) {
 	var w bitWriter
 
-	d := dequantMatrices{tables: libraryTables}
+	var d dequantMatrices
 	d.write(&w)
 
 	if err := w.err(); err != nil {
@@ -568,7 +566,7 @@ func TestDequantMatricesWrite(t *testing.T) {
 
 	var custom bitWriter
 
-	d.tables[3] = append([]float32(nil), d.tables[3]...)
+	d.tables[3] = append([]float32(nil), libraryTable(3)...)
 	d.write(&custom)
 
 	if custom.err() != ErrUnsupported {
