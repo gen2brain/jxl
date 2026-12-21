@@ -240,25 +240,97 @@ func decodeFirst(r io.Reader, o Options) (image.Image, ColorInfo, error) {
 	return img, d.colorInfo(), nil
 }
 
+// outputEncoding is the colour encoding of the samples the decoder returns.
+// XYB is rendered in the signalled colour space, or in linear sRGB when that
+// is an ICC profile or a gray with a white point other than D65.
+func (d *decoder) outputEncoding() colorEncoding {
+	c := d.hdr.meta.color
+
+	if !d.hdr.meta.xybEncoded || !(c.wantICC || (c.space == csGray && c.white != wpD65)) {
+		return c
+	}
+
+	out := defaultColorEncoding()
+	out.space = c.space
+	out.tf = customTF{tf: tfLinear}
+
+	return out
+}
+
 func (d *decoder) colorInfo() ColorInfo {
-	c := &d.hdr.meta.color
+	c := d.outputEncoding()
 
 	info := ColorInfo{
-		Primaries: uint16(c.prim),
-		Transfer:  uint16(c.tf.tf),
-		Matrix:    0,
-		ICCP:      d.iccp,
+		Primaries: cicpPrimaries(&c),
+		Transfer:  cicpTransfer(&c),
+		Encoding:  publicEncoding(c),
 	}
 
 	if c.space == csGray {
 		info.Matrix = 2
+	}
 
-		if d.hdr.meta.xybEncoded && !c.wantICC && c.white != wpD65 {
-			info.Transfer = uint16(tfLinear)
-		}
+	if c.wantICC {
+		info.ICCP = d.iccp
+	} else if d.hdr.meta.color.wantICC {
+		info.OriginalICCP = d.iccp
 	}
 
 	return info
+}
+
+// CICP code points that JPEG XL has no enumerated value for.
+const (
+	cicpUnspecified = 2
+	cicpP3D65       = 12
+	cicpGamma22     = 4
+	cicpGamma28     = 5
+)
+
+func cicpPrimaries(c *colorEncoding) uint16 {
+	if c.wantICC {
+		return cicpUnspecified
+	}
+
+	if c.space == csGray {
+		if c.white == wpD65 {
+			return uint16(prSRGB)
+		}
+
+		return cicpUnspecified
+	}
+
+	switch {
+	case c.prim == prSRGB && c.white == wpD65, c.prim == prBT2100 && c.white == wpD65:
+		return uint16(c.prim)
+	case c.prim == prP3 && c.white == wpDCI:
+		return uint16(prP3)
+	case c.prim == prP3 && c.white == wpD65:
+		return cicpP3D65
+	}
+
+	return cicpUnspecified
+}
+
+func cicpTransfer(c *colorEncoding) uint16 {
+	if c.wantICC {
+		return cicpUnspecified
+	}
+
+	if !c.tf.haveGamma {
+		return uint16(c.tf.tf)
+	}
+
+	switch c.tf.gamma {
+	case (gammaMul*10 + 11) / 22:
+		return cicpGamma22
+	case (gammaMul*10 + 14) / 28:
+		return cicpGamma28
+	case gammaMul:
+		return uint16(tfLinear)
+	}
+
+	return cicpUnspecified
 }
 
 func decodeFloat(r io.Reader, o Options) (*Float, error) {

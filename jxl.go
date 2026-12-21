@@ -67,12 +67,27 @@ func options(opts []Options) Options {
 }
 
 // ColorInfo reports the color space of the decoded samples, as CICP code
-// points or as the ICC profile the codestream carried.
+// points, as a full ColorEncoding, or as the ICC profile the codestream
+// carried.
+//
+// XYB-encoded images are rendered by the decoder, so ColorInfo describes the
+// space they were rendered in rather than the one the codestream signals.
 type ColorInfo struct {
+	// Primaries and Transfer are CICP (ITU-T H.273) code points, 2 for
+	// unspecified when CICP cannot express the encoding, as with custom
+	// primaries, a white point the primaries code does not imply, most pure
+	// gamma transfers and ICC profiles. Encoding has the complete encoding.
 	Primaries uint16
 	Transfer  uint16
 	Matrix    uint16
-	ICCP      []byte
+	// ICCP is the ICC profile of the samples, set when Encoding.WantICC is.
+	ICCP []byte
+	// Encoding is the colour encoding of the samples.
+	Encoding ColorEncoding
+	// OriginalICCP is the ICC profile of an XYB-encoded image whose samples
+	// the decoder rendered in the space Encoding describes instead. It is
+	// the colour space of the original image, not of the samples.
+	OriginalICCP []byte
 }
 
 // JXL is every frame of a file, with the delay of each in seconds.

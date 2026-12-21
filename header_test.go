@@ -108,3 +108,31 @@ func TestDecodeHeaderMatchesConfig(t *testing.T) {
 		}
 	}
 }
+
+func TestColorInfoDescribesSamples(t *testing.T) {
+	for _, tc := range []struct {
+		file      string
+		prim, tf  uint16
+		icc, orig bool
+		gamma     float64
+		white     WhitePoint
+	}{
+		{file: "color/displayp3.jxl", prim: 12, tf: 13, white: WhiteD65},
+		{file: "color/adobergb.jxl", prim: 2, tf: 2, gamma: 0.454707, white: WhiteD65},
+		{file: "color/prophoto.jxl", prim: 2, tf: 2, gamma: 0.5553149, white: WhiteCustom},
+		{file: "color/jpegli.jxl", prim: 1, tf: 8, orig: true, white: WhiteD65},
+		{file: "color/prophoto_lossless.jxl", prim: 2, tf: 2, icc: true},
+	} {
+		_, info, err := DecodeColor(bytes.NewReader(readTestFile(t, tc.file)))
+		if err != nil {
+			t.Fatalf("%s: %v", tc.file, err)
+		}
+
+		e := info.Encoding
+		if info.Primaries != tc.prim || info.Transfer != tc.tf || e.WhitePoint != tc.white ||
+			!near(e.Gamma, tc.gamma) || e.WantICC != tc.icc ||
+			(len(info.ICCP) > 0) != tc.icc || (len(info.OriginalICCP) > 0) != tc.orig {
+			t.Fatalf("%s: %+v", tc.file, info)
+		}
+	}
+}
