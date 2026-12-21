@@ -5,9 +5,10 @@
 // [EncodeOptions.Lossless] is set. An alpha channel is always kept losslessly.
 //
 // [DecodeExif] parses the Exif metadata of a file, while [RawExif] and
-// [RawXMP] return the payloads whole. All three report [ErrNoExif] or
-// [ErrNoXMP] when the file carries no such box, and [ErrUnsupported] when it
-// carries one Brotli compressed.
+// [RawXMP] return the payloads whole, decompressing boxes the file stores
+// Brotli compressed. All three report [ErrNoExif] or [ErrNoXMP] when the file
+// carries no such box. [BrotliDecode] decompresses the payload of a brob box
+// for callers that read the container boxes themselves.
 package jxl
 
 import (

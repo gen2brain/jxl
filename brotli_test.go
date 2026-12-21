@@ -284,3 +284,19 @@ func FuzzBrotli(f *testing.F) {
 		}
 	})
 }
+
+func TestBrotliDecodeExported(t *testing.T) {
+	data := bytes.Repeat([]byte("exported "), 1000)
+	src := brotliCompress(t, data, 9)
+
+	for _, limit := range []int{0, -1, len(data)} {
+		got, err := BrotliDecode(src, limit)
+		if err != nil || !bytes.Equal(got, data) {
+			t.Fatalf("limit %d: %v", limit, err)
+		}
+	}
+
+	if _, err := BrotliDecode(src, len(data)-1); err != ErrUnsupported {
+		t.Fatalf("past the limit: %v", err)
+	}
+}

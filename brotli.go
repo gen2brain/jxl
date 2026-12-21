@@ -1,5 +1,7 @@
 package jxl
 
+import "math"
+
 const (
 	brotliCommandSymbols   = 704
 	brotliBlockLenSymbols  = 26
@@ -164,6 +166,19 @@ type brotliDecoder struct {
 	bits   int
 	dist   [4]uint32
 	idx    uint32
+}
+
+// BrotliDecode decompresses a Brotli stream (RFC 7932), such as the payload of
+// a brob box that follows its four-byte box type. It returns ErrUnsupported
+// rather than produce more than maxSize bytes, or for a stream that uses the
+// large window extension, and ErrInvalid for a malformed stream. A maxSize of
+// zero or less removes the limit.
+func BrotliDecode(src []byte, maxSize int) ([]byte, error) {
+	if maxSize <= 0 {
+		maxSize = math.MaxInt
+	}
+
+	return brotliDecode(src, maxSize)
 }
 
 // brotliDecode decompresses a brotli stream, refusing output past max bytes.
