@@ -44,7 +44,7 @@ func (m *imageMetadata) colorModel() color.Model {
 }
 
 func (d *decoder) rowLayout(y, w, h, ow int) (int, int) {
-	o := d.hdr.meta.orient
+	o := d.orientation()
 	if o == orIdentity {
 		return y * w, 1
 	}

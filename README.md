@@ -18,6 +18,7 @@ img, err := jxl.Decode(r)
 `jxl.Decode` returns `*image.NRGBA`, or `*image.NRGBA64` above 8 bits, and registers itself with
 `image.RegisterFormat`. `jxl.DecodeAll` returns every frame with its delay. With
 `jxl.Options{PackedRGB: true}`, opaque 8-bit color images decode to `*jxl.RGB`, three bytes per pixel.
+`KeepOrientation` returns the pixels as stored, without applying the codestream orientation.
 
 `jxl.DecodeHeader` reads the image metadata, with the full colour encoding and any ICC profile,
 without decoding pixels.

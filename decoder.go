@@ -427,11 +427,20 @@ func (d *decoder) outputSize() (int, int, int) {
 	m := &d.hdr.meta
 
 	w, h := int(d.hdr.size.xsize), int(d.hdr.size.ysize)
-	if m.orient.transposing() {
+	if d.orientation().transposing() {
 		w, h = h, w
 	}
 
 	return w, h, m.colorChannels() + len(m.extraChannels)
+}
+
+// orientation is the orientation the decoder applies to its output.
+func (d *decoder) orientation() orientation {
+	if d.opts.KeepOrientation {
+		return orIdentity
+	}
+
+	return d.hdr.meta.orient
 }
 
 func (d *decoder) loops() int {
@@ -999,13 +1008,13 @@ func decodeConfig(data []byte) (image.Config, error) {
 }
 
 func (d *decoder) interleave(planes [][]float32) []float32 {
-	m := &d.hdr.meta
 	w, h := int(d.hdr.size.xsize), int(d.hdr.size.ysize)
 	ow, _, channels := d.outputSize()
 
 	interleaved := make([]float32, w*h*channels)
+	orient := d.orientation()
 
-	if m.orient == orIdentity {
+	if orient == orIdentity {
 		overRows(d.threads, h, func(y0, y1 int) {
 			lo, hi := y0*w, y1*w
 
@@ -1027,7 +1036,7 @@ func (d *decoder) interleave(planes [][]float32) []float32 {
 		overRows(d.threads, h, func(y0, y1 int) {
 			for y := y0; y < y1; y++ {
 				for x := range w {
-					ox, oy := m.orient.displayPixel(x, y, w, h)
+					ox, oy := orient.displayPixel(x, y, w, h)
 					dst := (oy*ow + ox) * channels
 
 					for c := range channels {

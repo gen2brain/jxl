@@ -62,6 +62,9 @@ type Options struct {
 	// PackedRGB makes 8-bit color images without alpha decode to *RGB,
 	// three bytes per pixel, instead of *image.NRGBA.
 	PackedRGB bool
+	// KeepOrientation returns the pixels as stored, without applying the
+	// codestream orientation that DecodeHeader reports.
+	KeepOrientation bool
 }
 
 func options(opts []Options) Options {
