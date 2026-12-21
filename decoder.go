@@ -33,14 +33,28 @@ type decoder struct {
 }
 
 func newDecoder(r io.Reader, o Options) (*decoder, error) {
-	return newSourceDecoder(newSource(r, nil), o, false)
+	return newSourceDecoder(newSource(r, nil), o, readFull)
 }
 
 func newBytesDecoder(data []byte, o Options) (*decoder, error) {
-	return newSourceDecoder(newSource(nil, data), o, false)
+	return newSourceDecoder(newSource(nil, data), o, readFull)
 }
 
-func newSourceDecoder(s *source, o Options, partial bool) (*decoder, error) {
+// readMode says how much of a file newSourceDecoder reads.
+type readMode int
+
+const (
+	// readFull prepares to decode the whole file.
+	readFull readMode = iota
+	// readConfig reads the headers from what may be only the start of a file.
+	readConfig
+	// readHeader also reads the ICC profile from the start of a file.
+	readHeader
+)
+
+func newSourceDecoder(s *source, o Options, mode readMode) (*decoder, error) {
+	partial := mode != readFull
+
 	s.need(len(sigContainer))
 
 	if s.fail != nil {
@@ -86,7 +100,7 @@ func newSourceDecoder(s *source, o Options, partial bool) (*decoder, error) {
 		if err == nil {
 			d.hdr = hdr
 
-			if !partial && hdr.meta.color.wantICC {
+			if mode != readConfig && hdr.meta.color.wantICC {
 				encoded := readICCStream(br)
 
 				if err = br.err(); err == nil {
@@ -874,7 +888,7 @@ func (d *decoder) xybToRGB(planes [][]float32, w, h int) error {
 }
 
 func decodeConfig(data []byte) (image.Config, error) {
-	d, err := newSourceDecoder(newSource(nil, data), options([]Options{{Level: 10}}), true)
+	d, err := newSourceDecoder(newSource(nil, data), options([]Options{{Level: 10}}), readConfig)
 	if err != nil {
 		return image.Config{}, err
 	}

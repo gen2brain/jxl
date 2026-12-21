@@ -18,6 +18,9 @@ img, err := jxl.Decode(r)
 `jxl.Decode` returns `*image.NRGBA`, or `*image.NRGBA64` above 8 bits, and registers itself with
 `image.RegisterFormat`. `jxl.DecodeAll` returns every frame with its delay.
 
+`jxl.DecodeHeader` reads the image metadata, with the full colour encoding and any ICC profile,
+without decoding pixels.
+
 ### Encoding
 
 ```go

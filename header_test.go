@@ -1,0 +1,110 @@
+package jxl
+
+import (
+	"bytes"
+	"image/color"
+	"math"
+	"os"
+	"testing"
+)
+
+func readTestFile(t *testing.T, name string) []byte {
+	t.Helper()
+
+	data, err := os.ReadFile("testdata/" + name)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return data
+}
+
+func near(a, b float64) bool { return math.Abs(a-b) < 2e-6 }
+
+func TestDecodeHeader(t *testing.T) {
+	for _, tc := range []struct {
+		file  string
+		white WhitePoint
+		wxy   [2]float64
+		prim  Primaries
+		red   [2]float64
+		gamma float64
+		tf    TransferFunction
+		icc   bool
+		xyb   bool
+	}{
+		{file: "color/displayp3.jxl", white: WhiteD65, wxy: [2]float64{0.3127, 0.329},
+			prim: PrimariesP3, red: [2]float64{0.68, 0.32}, tf: TransferSRGB, xyb: true},
+		{file: "color/adobergb.jxl", white: WhiteD65, wxy: [2]float64{0.3127, 0.329},
+			prim: PrimariesCustom, red: [2]float64{0.639996, 0.329997}, gamma: 0.4547070, xyb: true},
+		{file: "color/prophoto.jxl", white: WhiteCustom, wxy: [2]float64{0.345705, 0.35854},
+			prim: PrimariesCustom, red: [2]float64{0.734698, 0.265302}, gamma: 0.5553149, xyb: true},
+		{file: "color/jpegli.jxl", icc: true, xyb: true},
+		{file: "color/prophoto_lossless.jxl", icc: true},
+	} {
+		t.Run(tc.file, func(t *testing.T) {
+			data := readTestFile(t, tc.file)
+
+			h, err := DecodeHeader(bytes.NewReader(data))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if h.Width != 32 || h.Height != 24 || h.Orientation != 1 || h.BitsPerSample != 8 ||
+				h.FloatSamples || h.HasAlpha || h.Animated || h.XYBEncoded != tc.xyb {
+				t.Fatalf("header %+v", h)
+			}
+
+			c := h.Color
+			if c.WantICC != tc.icc || (len(h.ICCP) > 0) != tc.icc {
+				t.Fatalf("WantICC %v with %d byte profile", c.WantICC, len(h.ICCP))
+			}
+
+			if tc.icc {
+				if !bytes.Equal(h.ICCP[36:40], []byte("acsp")) {
+					t.Fatal("ICC profile lacks its signature")
+				}
+
+				return
+			}
+
+			if c.Space != ColorSpaceRGB || c.WhitePoint != tc.white || c.Primaries != tc.prim {
+				t.Fatalf("encoding %+v", c)
+			}
+
+			if !near(c.WhiteXY[0], tc.wxy[0]) || !near(c.WhiteXY[1], tc.wxy[1]) ||
+				!near(c.PrimariesXY[0][0], tc.red[0]) || !near(c.PrimariesXY[0][1], tc.red[1]) {
+				t.Fatalf("chromaticities %v %v", c.WhiteXY, c.PrimariesXY)
+			}
+
+			if c.HaveGamma != (tc.gamma != 0) || !near(c.Gamma, tc.gamma) || c.Transfer != tc.tf {
+				t.Fatalf("transfer %v %v %v", c.HaveGamma, c.Gamma, c.Transfer)
+			}
+		})
+	}
+}
+
+func TestDecodeHeaderMatchesConfig(t *testing.T) {
+	for _, name := range []string{"streams/dct_gray.jxl", "streams/rgb_lossless.jxl", "bench/dct_prog.jxl"} {
+		data := readTestFile(t, name)
+
+		h, err := DecodeHeader(bytes.NewReader(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		cfg, err := DecodeConfig(bytes.NewReader(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if h.Width != cfg.Width || h.Height != cfg.Height {
+			t.Fatalf("%s: header %dx%d, config %dx%d", name, h.Width, h.Height, cfg.Width, cfg.Height)
+		}
+
+		gray := cfg.ColorModel == color.GrayModel || cfg.ColorModel == color.Gray16Model
+		if gray != (h.Color.Space == ColorSpaceGray) {
+			t.Fatalf("%s: space %v", name, h.Color.Space)
+		}
+	}
+}
