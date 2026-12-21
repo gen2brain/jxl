@@ -52,6 +52,13 @@ type Options struct {
 	// MaxFrames bounds the frames a decode reads from a codestream. Zero
 	// means DefaultMaxFrames; a negative value removes the limit.
 	MaxFrames int
+	// PreferredColor is the colour encoding to render XYB-encoded images
+	// in, for example SRGB(), instead of the one the codestream signals. Its
+	// Space is ignored, the image keeps its own number of channels, and
+	// WantICC must be false. It does not apply to images not XYB encoded,
+	// whose samples are decoded in their own colour space. ColorInfo
+	// reports the encoding the samples are in.
+	PreferredColor *ColorEncoding
 }
 
 func options(opts []Options) Options {

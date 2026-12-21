@@ -14,16 +14,19 @@ type refFrame struct {
 }
 
 type decoder struct {
-	opts     Options
-	threads  int
-	hdr      fileHeader
-	iccp     []byte
-	arena    arena
-	src      *source
-	used     int
-	refs     [4]*canvas
-	preCT    [4]*refFrame
-	lfFrames [4]*refFrame
+	opts    Options
+	threads int
+	hdr     fileHeader
+	iccp    []byte
+	// preferred is the colour encoding to render XYB in, nil for the
+	// signalled one.
+	preferred *colorEncoding
+	arena     arena
+	src       *source
+	used      int
+	refs      [4]*canvas
+	preCT     [4]*refFrame
+	lfFrames  [4]*refFrame
 
 	visible    int
 	nonvisible int
@@ -67,6 +70,15 @@ func newSourceDecoder(s *source, o Options, mode readMode) (*decoder, error) {
 	}
 
 	d := &decoder{opts: o, threads: numThreads(o.Threads)}
+
+	if o.PreferredColor != nil {
+		c, err := privateEncoding(o.PreferredColor)
+		if err != nil {
+			return nil, err
+		}
+
+		d.preferred = &c
+	}
 
 	level := 5
 
@@ -241,12 +253,23 @@ func decodeFirst(r io.Reader, o Options) (image.Image, ColorInfo, error) {
 }
 
 // outputEncoding is the colour encoding of the samples the decoder returns.
-// XYB is rendered in the signalled colour space, or in linear sRGB when that
-// is an ICC profile or a gray with a white point other than D65.
+// XYB is rendered in the preferred colour space if there is one, else in the
+// signalled one, but in linear sRGB when that is an ICC profile or a gray
+// with a white point other than D65.
 func (d *decoder) outputEncoding() colorEncoding {
 	c := d.hdr.meta.color
 
-	if !d.hdr.meta.xybEncoded || !(c.wantICC || (c.space == csGray && c.white != wpD65)) {
+	if !d.hdr.meta.xybEncoded {
+		return c
+	}
+
+	if d.preferred != nil {
+		space := c.space
+		c = *d.preferred
+		c.space = space
+	}
+
+	if !c.wantICC && (c.space != csGray || c.white == wpD65) {
 		return c
 	}
 
@@ -889,7 +912,9 @@ func (d *decoder) xybToRGB(planes [][]float32, w, h int) error {
 	intensity := d.hdr.meta.tone.intensityTarget
 	p := newXYBParams(&d.hdr.transform.opsin, intensity)
 
-	mat, out, ok := xybOutputFor(&d.hdr.meta.color, p.mat, intensity)
+	enc := d.outputEncoding()
+
+	mat, out, ok := xybOutputFor(&enc, p.mat, intensity)
 	if !ok {
 		return ErrInvalid
 	}

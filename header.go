@@ -1,7 +1,9 @@
 package jxl
 
 import (
+	"errors"
 	"io"
+	"math"
 )
 
 // ColorSpace is the kind of colour space a ColorEncoding describes.
@@ -276,4 +278,84 @@ func publicEncoding(c colorEncoding) ColorEncoding {
 
 func (c customXY) exact() [2]float64 {
 	return [2]float64{float64(c.x) / 1e6, float64(c.y) / 1e6}
+}
+
+var errPreferredColor = errors.New("jxl: Options.PreferredColor is not a usable colour encoding")
+
+// privateEncoding imports a colour encoding to render in.
+func privateEncoding(e *ColorEncoding) (colorEncoding, error) {
+	c := defaultColorEncoding()
+
+	if e.WantICC {
+		return c, errPreferredColor
+	}
+
+	c.space = csRGB
+	if e.Space == ColorSpaceGray {
+		c.space = csGray
+	}
+
+	toXY := func(v [2]float64) (customXY, bool) {
+		x, y := math.Round(v[0]*1e6), math.Round(v[1]*1e6)
+		if !(math.Abs(x) < 1<<21 && math.Abs(y) < 1<<21) {
+			return customXY{}, false
+		}
+
+		return customXY{x: int32(x), y: int32(y)}, true
+	}
+
+	switch c.white = whitePoint(e.WhitePoint); c.white {
+	case wpD65, wpE, wpDCI:
+	case wpCustom:
+		xy, ok := toXY(e.WhiteXY)
+		if !ok {
+			return c, errPreferredColor
+		}
+
+		c.whiteXY = xy
+	default:
+		return c, errPreferredColor
+	}
+
+	switch c.prim = primaries(e.Primaries); c.prim {
+	case prSRGB, prBT2100, prP3:
+	case prCustom:
+		for i := range c.customPrim {
+			xy, ok := toXY(e.PrimariesXY[i])
+			if !ok {
+				return c, errPreferredColor
+			}
+
+			c.customPrim[i] = xy
+		}
+	default:
+		return c, errPreferredColor
+	}
+
+	if e.HaveGamma {
+		g := math.Round(e.Gamma * gammaMul)
+		if !(g > 0 && g <= gammaMul && g*maxGamma >= gammaMul) {
+			return c, errPreferredColor
+		}
+
+		c.tf = customTF{haveGamma: true, gamma: uint32(g)}
+	} else {
+		switch c.tf.tf = transferFunction(e.Transfer); c.tf.tf {
+		case tfBT709, tfLinear, tfSRGB, tfPQ, tfDCI, tfHLG:
+		default:
+			return c, errPreferredColor
+		}
+	}
+
+	if e.RenderingIntent < IntentPerceptual || e.RenderingIntent > IntentAbsolute {
+		return c, errPreferredColor
+	}
+
+	c.renderingIntent = renderingIntent(e.RenderingIntent)
+
+	if _, _, ok := xybOutputFor(&c, [9]float32{1, 0, 0, 0, 1, 0, 0, 0, 1}, 255); !ok {
+		return c, errPreferredColor
+	}
+
+	return c, nil
 }

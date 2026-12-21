@@ -136,3 +136,57 @@ func TestColorInfoDescribesSamples(t *testing.T) {
 		}
 	}
 }
+
+func TestPreferredColor(t *testing.T) {
+	data := readTestFile(t, "color/jpegli.jxl")
+
+	lin, err := DecodeFloat(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	srgb := SRGB()
+
+	got, err := DecodeFloat(bytes.NewReader(data), Options{PreferredColor: &srgb})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if c := got.Color; c.Primaries != 1 || c.Transfer != 13 || c.ICCP != nil || c.OriginalICCP == nil {
+		t.Fatalf("sRGB output reports %+v", c)
+	}
+
+	for i, v := range lin.Frames[0] {
+		if d := math.Abs(float64(linearToSRGB(v) - got.Frames[0][i])); d > 1e-5 {
+			t.Fatalf("sample %d is %v, want %v", i, got.Frames[0][i], linearToSRGB(v))
+		}
+	}
+
+	// Samples not XYB encoded stay in their own colour space.
+	_, info, err := DecodeColor(bytes.NewReader(readTestFile(t, "color/prophoto_lossless.jxl")),
+		Options{PreferredColor: &srgb})
+	if err != nil || info.ICCP == nil {
+		t.Fatalf("lossless with a preference: %v %+v", err, info)
+	}
+
+	gray := LinearSRGB()
+
+	_, info, err = DecodeColor(bytes.NewReader(readTestFile(t, "streams/dct_gray.jxl")),
+		Options{PreferredColor: &gray})
+	if err != nil || info.Encoding.Space != ColorSpaceGray || info.Transfer != 8 {
+		t.Fatalf("gray with a preference: %v %+v", err, info)
+	}
+
+	for _, bad := range []ColorEncoding{
+		{},
+		{WantICC: true},
+		{WhitePoint: WhiteD65, Primaries: PrimariesSRGB, Transfer: TransferUnknown},
+		{WhitePoint: WhiteD65, Primaries: PrimariesSRGB, HaveGamma: true, Gamma: 2.2},
+		{WhitePoint: WhiteCustom, Primaries: PrimariesSRGB, Transfer: TransferSRGB},
+		{WhitePoint: WhiteD65, Primaries: PrimariesCustom, Transfer: TransferSRGB},
+	} {
+		if _, err := Decode(bytes.NewReader(data), Options{PreferredColor: &bad}); err == nil {
+			t.Fatalf("%+v accepted", bad)
+		}
+	}
+}

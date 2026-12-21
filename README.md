@@ -21,6 +21,10 @@ img, err := jxl.Decode(r)
 `jxl.DecodeHeader` reads the image metadata, with the full colour encoding and any ICC profile,
 without decoding pixels.
 
+Lossy (XYB) images can be rendered straight into a colour space of your choice, for example
+`jxl.Options{PreferredColor: &srgb}` with `srgb := jxl.SRGB()`. `jxl.DecodeColor` reports the
+colour space of the returned samples.
+
 ### Encoding
 
 ```go
