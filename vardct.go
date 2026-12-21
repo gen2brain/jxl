@@ -613,7 +613,7 @@ func (f *frame) decodeHFGlobal(r *bitReader, globalTree *maTree) {
 
 		for o := range numOrders {
 			for c := range 3 {
-				p.orders[3*o+c] = naturalOrders[o]
+				p.orders[3*o+c] = naturalOrders.get()[o]
 			}
 		}
 
@@ -647,7 +647,7 @@ func (f *frame) decodeHFGlobal(r *bitReader, globalTree *maTree) {
 					}
 
 					out := make([]uint32, size)
-					copy(out, naturalOrders[o])
+					copy(out, naturalOrders.get()[o])
 					composePermutation(out, perm)
 
 					p.orders[3*o+c] = out

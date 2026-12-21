@@ -46,7 +46,13 @@ type brotliCommand struct {
 	implicitZero             bool
 }
 
-var brotliCommandCode = func() (t [brotliCommandSymbols]brotliCommand) {
+// brotliCommandCode splits each command code into its insert and copy
+// lengths.
+var brotliCommandCode = lazy[[brotliCommandSymbols]brotliCommand]{build: makeBrotliCommandCode}
+
+func makeBrotliCommandCode() *[brotliCommandSymbols]brotliCommand {
+	var t [brotliCommandSymbols]brotliCommand
+
 	insertBits := [24]uint8{
 		0, 0, 0, 0, 0, 0, 1, 1, 2, 2, 3, 3,
 		4, 4, 5, 5, 6, 7, 8, 9, 10, 12, 14, 24,
@@ -85,8 +91,8 @@ var brotliCommandCode = func() (t [brotliCommandSymbols]brotliCommand) {
 		}
 	}
 
-	return t
-}()
+	return &t
+}
 
 type brotliGroup struct {
 	trees []huffTable
@@ -563,6 +569,7 @@ func (d *brotliDecoder) commands(length int, literal, insert, distance *brotliBl
 ) {
 	r := d.r
 	end := len(d.out) + length
+	codes := brotliCommandCode.get()
 
 	for len(d.out) < end {
 		if insert.count == 0 {
@@ -578,7 +585,7 @@ func (d *brotliDecoder) commands(length int, literal, insert, distance *brotliBl
 			return
 		}
 
-		cmd := brotliCommandCode[code]
+		cmd := codes[code]
 
 		n := int(cmd.insertOffset) + int(r.bits(int(cmd.insertBits)))
 		copyLen := int(cmd.copyOffset) + int(r.bits(int(cmd.copyBits)))

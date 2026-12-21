@@ -2,52 +2,58 @@
 
 package jxl
 
-import "math"
+// cbrtConsts are the float32 bit patterns the cube root kernel broadcasts.
+var cbrtConsts = [7][8]uint32{
+	{0x548C2B4B, 0x548C2B4B, 0x548C2B4B, 0x548C2B4B, 0x548C2B4B, 0x548C2B4B, 0x548C2B4B, 0x548C2B4B},
+	{0x7FFFFFFF, 0x7FFFFFFF, 0x7FFFFFFF, 0x7FFFFFFF, 0x7FFFFFFF, 0x7FFFFFFF, 0x7FFFFFFF, 0x7FFFFFFF},
+	{0x7F800000, 0x7F800000, 0x7F800000, 0x7F800000, 0x7F800000, 0x7F800000, 0x7F800000, 0x7F800000},
+	{0x00800000, 0x00800000, 0x00800000, 0x00800000, 0x00800000, 0x00800000, 0x00800000, 0x00800000},
+	{0x4E800000, 0x4E800000, 0x4E800000, 0x4E800000, 0x4E800000, 0x4E800000, 0x4E800000, 0x4E800000},
+	{0x3A800000, 0x3A800000, 0x3A800000, 0x3A800000, 0x3A800000, 0x3A800000, 0x3A800000, 0x3A800000},
+	{0x3F800000, 0x3F800000, 0x3F800000, 0x3F800000, 0x3F800000, 0x3F800000, 0x3F800000, 0x3F800000},
+}
 
-var cbrtConsts = func() (k [7][8]float32) {
-	fill := func(row int, v float32) {
-		for i := range k[row] {
-			k[row][i] = v
-		}
-	}
+// cbrtConsts512 are cbrtConsts widened for AVX-512.
+var cbrtConsts512 = [7][16]uint32{
+	{
+		0x548C2B4B, 0x548C2B4B, 0x548C2B4B, 0x548C2B4B, 0x548C2B4B, 0x548C2B4B, 0x548C2B4B, 0x548C2B4B,
+		0x548C2B4B, 0x548C2B4B, 0x548C2B4B, 0x548C2B4B, 0x548C2B4B, 0x548C2B4B, 0x548C2B4B, 0x548C2B4B,
+	},
+	{
+		0x7FFFFFFF, 0x7FFFFFFF, 0x7FFFFFFF, 0x7FFFFFFF, 0x7FFFFFFF, 0x7FFFFFFF, 0x7FFFFFFF, 0x7FFFFFFF,
+		0x7FFFFFFF, 0x7FFFFFFF, 0x7FFFFFFF, 0x7FFFFFFF, 0x7FFFFFFF, 0x7FFFFFFF, 0x7FFFFFFF, 0x7FFFFFFF,
+	},
+	{
+		0x7F800000, 0x7F800000, 0x7F800000, 0x7F800000, 0x7F800000, 0x7F800000, 0x7F800000, 0x7F800000,
+		0x7F800000, 0x7F800000, 0x7F800000, 0x7F800000, 0x7F800000, 0x7F800000, 0x7F800000, 0x7F800000,
+	},
+	{
+		0x00800000, 0x00800000, 0x00800000, 0x00800000, 0x00800000, 0x00800000, 0x00800000, 0x00800000,
+		0x00800000, 0x00800000, 0x00800000, 0x00800000, 0x00800000, 0x00800000, 0x00800000, 0x00800000,
+	},
+	{
+		0x4E800000, 0x4E800000, 0x4E800000, 0x4E800000, 0x4E800000, 0x4E800000, 0x4E800000, 0x4E800000,
+		0x4E800000, 0x4E800000, 0x4E800000, 0x4E800000, 0x4E800000, 0x4E800000, 0x4E800000, 0x4E800000,
+	},
+	{
+		0x3A800000, 0x3A800000, 0x3A800000, 0x3A800000, 0x3A800000, 0x3A800000, 0x3A800000, 0x3A800000,
+		0x3A800000, 0x3A800000, 0x3A800000, 0x3A800000, 0x3A800000, 0x3A800000, 0x3A800000, 0x3A800000,
+	},
+	{
+		0x3F800000, 0x3F800000, 0x3F800000, 0x3F800000, 0x3F800000, 0x3F800000, 0x3F800000, 0x3F800000,
+		0x3F800000, 0x3F800000, 0x3F800000, 0x3F800000, 0x3F800000, 0x3F800000, 0x3F800000, 0x3F800000,
+	},
+}
 
-	fill(0, math.Float32frombits(0x548C2B4B))
-	fill(1, math.Float32frombits(0x7FFFFFFF))
-	fill(2, math.Float32frombits(0x7F800000))
-	fill(3, math.Float32frombits(0x00800000))
-	fill(4, 1<<30)
-	fill(5, 1.0/1024)
-	fill(6, 1)
-
-	return k
-}()
-
-var cbrtConsts512 = func() (k [7][16]float32) {
-	for i := range k {
-		for j := range k[i] {
-			k[i][j] = cbrtConsts[i][0]
-		}
-	}
-
-	return k
-}()
-
-var quantConsts = func() (k [6][8]float32) {
-	fill := func(row int, bits uint32) {
-		for i := range k[row] {
-			k[row][i] = math.Float32frombits(bits)
-		}
-	}
-
-	fill(0, 0x3F000000)
-	fill(1, 0x4E800000)
-	fill(2, 0x7FFFFFFF)
-	fill(3, 0x00000001)
-	fill(4, 0xCE800000)
-	fill(5, 0xBF000000)
-
-	return k
-}()
+// quantConsts are the float32 bit patterns the quantization kernel broadcasts.
+var quantConsts = [6][8]uint32{
+	{0x3F000000, 0x3F000000, 0x3F000000, 0x3F000000, 0x3F000000, 0x3F000000, 0x3F000000, 0x3F000000},
+	{0x4E800000, 0x4E800000, 0x4E800000, 0x4E800000, 0x4E800000, 0x4E800000, 0x4E800000, 0x4E800000},
+	{0x7FFFFFFF, 0x7FFFFFFF, 0x7FFFFFFF, 0x7FFFFFFF, 0x7FFFFFFF, 0x7FFFFFFF, 0x7FFFFFFF, 0x7FFFFFFF},
+	{0x00000001, 0x00000001, 0x00000001, 0x00000001, 0x00000001, 0x00000001, 0x00000001, 0x00000001},
+	{0xCE800000, 0xCE800000, 0xCE800000, 0xCE800000, 0xCE800000, 0xCE800000, 0xCE800000, 0xCE800000},
+	{0xBF000000, 0xBF000000, 0xBF000000, 0xBF000000, 0xBF000000, 0xBF000000, 0xBF000000, 0xBF000000},
+}
 
 var hasAVX2 = cpuidAVX2()
 
@@ -157,10 +163,10 @@ func fdctCols8(n int, src []float32, srcStride int, dst []float32, dstStride int
 }
 
 //go:noescape
-func cbrtAVX2(p *float32, n int, k *[7][8]float32)
+func cbrtAVX2(p *float32, n int, k *[7][8]uint32)
 
 //go:noescape
-func cbrt512(p *float32, n int, k *[7][16]float32)
+func cbrt512(p *float32, n int, k *[7][16]uint32)
 
 func cbrtBlock(p []float32) int {
 	n := len(p) &^ 7
@@ -181,7 +187,7 @@ func cbrtBlock(p []float32) int {
 }
 
 //go:noescape
-func quantizeAVX2(a *quantArgs, k *[6][8]float32)
+func quantizeAVX2(a *quantArgs, k *[6][8]uint32)
 
 func quantize(a *quantArgs) bool {
 	if !useQuant {

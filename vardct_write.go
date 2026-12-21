@@ -401,7 +401,7 @@ func (b *blockContextMap) write(w *bitWriter) {
 
 func (d *dequantMatrices) write(w *bitWriter) {
 	for i := range numQuantTables {
-		if &d.tables[i][0] != &libraryTables[i][0] {
+		if d.tables[i] != nil {
 			w.setErr(ErrUnsupported)
 
 			return

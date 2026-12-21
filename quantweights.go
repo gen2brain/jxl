@@ -1,6 +1,9 @@
 package jxl
 
-import "math"
+import (
+	"math"
+	"sync"
+)
 
 const (
 	numQuantTables   = 17
@@ -434,34 +437,48 @@ func computeQuantTable(e *quantEncoding, index int) ([]float32, error) {
 	return weights, nil
 }
 
+// dequantMatrices are the dequantization matrices of a frame. A nil table is
+// the library default.
 type dequantMatrices struct {
 	tables [numQuantTables][]float32
 }
 
-var libraryTables [numQuantTables][]float32
+var (
+	libraryOnce   [numQuantTables]sync.Once
+	libraryTables [numQuantTables][]float32
+)
 
-func init() {
-	for i := range numQuantTables {
+// libraryTable is a default dequantization matrix, computed on first use:
+// the largest take tens of milliseconds and most images never need them.
+func libraryTable(i int) []float32 {
+	libraryOnce[i].Do(func() {
 		t, err := computeQuantTable(&quantLibrary[i], i)
 		if err != nil {
 			panic(err)
 		}
 
 		libraryTables[i] = t
-	}
+	})
+
+	return libraryTables[i]
 }
 
 func (d *dequantMatrices) matrix(t hfTransform, c int) []float32 {
 	idx := quantTableOf[t]
 	num := quantSizeX[idx] * quantSizeY[idx] * blockSize
 
-	return d.tables[idx][c*num:]
+	table := d.tables[idx]
+	if table == nil {
+		table = libraryTable(idx)
+	}
+
+	return table[c*num:]
 }
 
 func (d *dequantMatrices) read(r *bitReader, f *frame, globalTree *maTree) {
-	if r.bit() {
-		d.tables = libraryTables
+	d.tables = [numQuantTables][]float32{}
 
+	if r.bit() {
 		return
 	}
 
@@ -475,8 +492,6 @@ func (d *dequantMatrices) read(r *bitReader, f *frame, globalTree *maTree) {
 		}
 
 		if e.kind == qeLibrary {
-			d.tables[i] = libraryTables[i]
-
 			continue
 		}
 
