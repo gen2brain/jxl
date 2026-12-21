@@ -60,7 +60,7 @@ func (d *decoder) toImage(planes [][]float32) image.Image {
 	gray := m.color.space == csGray
 	alpha := m.alphaIndex()
 	color := m.colorChannels()
-	deep := m.deepOutput()
+	deep := m.deepOutput() || d.opts.Force16Bit
 	premul := alpha >= 0 && m.extraChannels[alpha].alphaAssociated
 
 	w, h := int(d.hdr.size.xsize), int(d.hdr.size.ysize)

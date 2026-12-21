@@ -65,6 +65,11 @@ type Options struct {
 	// KeepOrientation returns the pixels as stored, without applying the
 	// codestream orientation that DecodeHeader reports.
 	KeepOrientation bool
+	// Force16Bit decodes images of 8 bits or fewer to the same 16-bit types
+	// as deeper images, *image.NRGBA64 or *image.Gray16, keeping the
+	// precision of the decoder's float samples for callers that convert
+	// colors after decoding. It takes precedence over PackedRGB.
+	Force16Bit bool
 }
 
 func options(opts []Options) Options {

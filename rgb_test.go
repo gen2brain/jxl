@@ -85,3 +85,37 @@ func TestRGBImage(t *testing.T) {
 		t.Fatalf("model gives %v", c)
 	}
 }
+
+func TestForce16Bit(t *testing.T) {
+	for _, name := range []string{"streams/dct_small.jxl", "streams/dct_gray.jxl"} {
+		data := readTestFile(t, name)
+
+		fl, err := DecodeFloat(bytes.NewReader(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		img, err := Decode(bytes.NewReader(data), Options{Force16Bit: true, PackedRGB: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		switch m := img.(type) {
+		case *image.NRGBA64:
+			for i, v := range fl.Frames[0] {
+				p := i/3*8 + i%3*2
+				if got := uint16(m.Pix[p])<<8 | uint16(m.Pix[p+1]); got != to16(v) {
+					t.Fatalf("%s: sample %d is %d, want %d", name, i, got, to16(v))
+				}
+			}
+		case *image.Gray16:
+			for i, v := range fl.Frames[0] {
+				if got := uint16(m.Pix[2*i])<<8 | uint16(m.Pix[2*i+1]); got != to16(v) {
+					t.Fatalf("%s: sample %d is %d, want %d", name, i, got, to16(v))
+				}
+			}
+		default:
+			t.Fatalf("%s: %T", name, img)
+		}
+	}
+}
