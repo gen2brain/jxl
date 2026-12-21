@@ -278,6 +278,8 @@ col16:
 	SUB     X11, X18
 
 // func fdct32SplitRVV(src *float32, srcStride int, half *float32, k *[34][8]float32, n int)
+//
+// The n columns go through in as many passes as the vector length needs.
 TEXT ·fdct32SplitRVV(SB), NOSPLIT, $0-40
 	MOV src+0(FP), X10
 	MOV srcStride+8(FP), X11
@@ -287,13 +289,20 @@ TEXT ·fdct32SplitRVV(SB), NOSPLIT, $0-40
 
 	SLLI $2, X11
 
+	MOV X11, X22
+	MOV $31, X23
+	MUL X23, X22
+
+	MOV X10, X28
+	MOV X19, X29
+
+split:
 	VSETVLI X15, E32, M1, TA, MA, X16
 
-	MOV  X11, X22
-	MOV  $31, X23
-	MUL  X23, X22
-	MOV  X10, X18
-	ADD  X22, X18
+	MOV X28, X10
+	MOV X28, X18
+	ADD X22, X18
+	MOV X29, X19
 
 	STAGE32(480, 0, 2048)
 	STAGE32(512, 128, 2176)
@@ -312,9 +321,17 @@ TEXT ·fdct32SplitRVV(SB), NOSPLIT, $0-40
 	STAGE32(928, 1792, 3840)
 	STAGE32(960, 1920, 3968)
 
+	SLLI $2, X16, X23
+	ADD  X23, X28
+	ADD  X23, X29
+	SUB  X16, X15
+	BNEZ X15, split
+
 	RET
 
 // func fdct32MergeRVV(half *float32, dst *float32, dstStride int, k *[34][8]float32, scale *float32, n int)
+//
+// The n columns go through in as many passes as the vector length needs.
 TEXT ·fdct32MergeRVV(SB), NOSPLIT, $0-48
 	MOV half+0(FP), X19
 	MOV dst+8(FP), X12
@@ -328,7 +345,14 @@ TEXT ·fdct32MergeRVV(SB), NOSPLIT, $0-48
 	MOVF 0(X13), F0
 	MOVF (X14), F7
 
+	MOV X19, X28
+	MOV X12, X29
+
+mcol:
 	VSETVLI X15, E32, M1, TA, MA, X16
+
+	MOV X28, X19
+	MOV X29, X12
 
 	MOV    X19, X21
 	ADD    $2048, X21
@@ -380,5 +404,11 @@ store:
 	ADD  $128, X24
 	MOV  $2048, X25
 	BLT  X24, X25, store
+
+	SLLI $2, X16, X30
+	ADD  X30, X28
+	ADD  X30, X29
+	SUB  X16, X15
+	BNEZ X15, mcol
 
 	RET
