@@ -1,6 +1,7 @@
 package jxl
 
 import (
+	"errors"
 	"image"
 	"io"
 	"math"
@@ -42,6 +43,10 @@ func newDecoder(r io.Reader, o Options) (*decoder, error) {
 func newBytesDecoder(data []byte, o Options) (*decoder, error) {
 	return newSourceDecoder(newSource(nil, data), o, readFull)
 }
+
+// errNeedMore is a failure to read the headers from the start of a file that
+// more of the file could cure.
+var errNeedMore = errors.New("jxl: need more data")
 
 // readMode says how much of a file newSourceDecoder reads.
 type readMode int
@@ -146,6 +151,10 @@ func newSourceDecoder(s *source, o Options, mode readMode) (*decoder, error) {
 		if !s.more() {
 			if s.fail != nil {
 				return nil, s.fail
+			}
+
+			if partial && br.truncated() {
+				return nil, errNeedMore
 			}
 
 			return nil, err

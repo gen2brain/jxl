@@ -60,6 +60,17 @@ func (p *RGB) RGBAt(x, y int) color.RGBA {
 	return color.RGBA{s[0], s[1], s[2], 0xff}
 }
 
+// RGBA64At returns the color of the pixel at (x, y) as opaque color.RGBA64.
+func (p *RGB) RGBA64At(x, y int) color.RGBA64 {
+	if !(image.Point{x, y}.In(p.Rect)) {
+		return color.RGBA64{}
+	}
+
+	c := p.RGBAt(x, y)
+
+	return color.RGBA64{uint16(c.R) * 0x101, uint16(c.G) * 0x101, uint16(c.B) * 0x101, 0xffff}
+}
+
 // PixOffset returns the index of the first element of Pix that corresponds to
 // the pixel at (x, y).
 func (p *RGB) PixOffset(x, y int) int {
@@ -80,6 +91,12 @@ func (p *RGB) SetRGB(x, y int, c color.RGBA) {
 	i := p.PixOffset(x, y)
 	s := p.Pix[i : i+3 : i+3]
 	s[0], s[1], s[2] = c.R, c.G, c.B
+}
+
+// SetRGBA64 sets the pixel at (x, y), compositing a translucent c over black
+// as RGBModel does.
+func (p *RGB) SetRGBA64(x, y int, c color.RGBA64) {
+	p.SetRGB(x, y, color.RGBA{uint8(c.R >> 8), uint8(c.G >> 8), uint8(c.B >> 8), 0xff})
 }
 
 // SubImage returns an image representing the portion of p visible through r.

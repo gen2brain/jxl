@@ -14,6 +14,8 @@ type bitReader struct {
 	read  int
 	avail int
 	fail  error
+	// short records a failure for want of more input.
+	short bool
 }
 
 func newBitReader(data []byte) *bitReader {
@@ -115,6 +117,18 @@ func (r *bitReader) setErr(err error) {
 	if r.fail == nil {
 		r.fail = err
 	}
+}
+
+// truncate fails the read for want of more input.
+func (r *bitReader) truncate() {
+	r.setErr(ErrInvalid)
+	r.short = true
+}
+
+// truncated reports whether the read failed, or may have failed, because the
+// input ran out, so that more of it could succeed.
+func (r *bitReader) truncated() bool {
+	return r.err() != nil && (r.short || r.read >= r.avail)
 }
 
 func (r *bitReader) err() error {

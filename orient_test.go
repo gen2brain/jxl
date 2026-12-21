@@ -6,36 +6,36 @@ import (
 	"testing"
 )
 
-// decodeOriented decodes data as if its codestream signalled o.
-func decodeOriented(t *testing.T, data []byte, o orientation, opts Options) (image.Image, *Float) {
+// withOrientation rewrites the headers of a bare codestream to signal o. Frames
+// start on a byte boundary, so the frame data is kept as it is.
+func withOrientation(t *testing.T, data []byte, o orientation) []byte {
 	t.Helper()
 
-	d, err := newBytesDecoder(data, options([]Options{opts}))
+	d, err := newBytesDecoder(data, options(nil))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	d.hdr.meta.orient = o
+	if d.hdr.meta.color.wantICC || d.hdr.meta.havePreview {
+		t.Fatal("withOrientation needs a codestream without ICC profile or preview")
+	}
 
-	var img image.Image
+	hdr := d.hdr
+	hdr.meta.orient = o
 
-	fl := &Float{}
-	fl.Width, fl.Height, fl.Channels = d.outputSize()
+	var w bitWriter
 
-	err = d.decodeFrames(func(planes [][]float32, _ float64) (bool, error) {
-		img = d.toImage(planes)
-		fl.Frames = append(fl.Frames, d.interleave(planes))
+	hdr.write(&w)
+	w.zeroPad()
 
-		return false, nil
-	})
-	if err != nil {
+	if err := w.err(); err != nil {
 		t.Fatal(err)
 	}
 
-	return img, fl
+	return append(w.bytes(), data[(d.used+7)/8:]...)
 }
 
-func TestKeepOrientation(t *testing.T) {
+func TestOrientation(t *testing.T) {
 	data := readTestFile(t, "streams/dct_small.jxl")
 
 	plain, err := Decode(bytes.NewReader(data))
@@ -43,52 +43,81 @@ func TestKeepOrientation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	b := plain.Bounds()
+	pw, ph := plain.Bounds().Dx(), plain.Bounds().Dy()
 
-	rotated, rfl := decodeOriented(t, data, orRotate90CW, Options{})
-	if rotated.Bounds() != image.Rect(0, 0, b.Dy(), b.Dx()) || rfl.Width != b.Dy() {
-		t.Fatalf("rotated bounds %v", rotated.Bounds())
-	}
+	for o := orIdentity; o <= orRotate90CCW; o++ {
+		oriented := withOrientation(t, data, o)
 
-	if rotated.At(b.Dy()-1, 0) != plain.At(0, 0) {
-		t.Fatal("the orientation was not applied")
-	}
-
-	rgb, _ := decodeOriented(t, data, orRotate90CW, Options{PackedRGB: true})
-	if _, ok := rgb.(*RGB); !ok {
-		t.Fatalf("PackedRGB gives %T", rgb)
-	}
-
-	for y := range b.Dx() {
-		for x := range b.Dy() {
-			r0, g0, b0, _ := rotated.At(x, y).RGBA()
-			r1, g1, b1, _ := rgb.At(x, y).RGBA()
-
-			if r0 != r1 || g0 != g1 || b0 != b1 {
-				t.Fatalf("rotated packed pixel %d,%d differs", x, y)
-			}
+		ow, oh := pw, ph
+		if o.transposing() {
+			ow, oh = ph, pw
 		}
-	}
 
-	for _, packed := range []bool{false, true} {
-		opts := Options{KeepOrientation: true, PackedRGB: packed}
-
-		want, err := Decode(bytes.NewReader(data), Options{PackedRGB: packed})
+		h, err := DecodeHeader(bytes.NewReader(oriented))
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		kept, kfl := decodeOriented(t, data, orRotate90CW, opts)
-		if kept.Bounds() != b || kfl.Width != b.Dx() || kfl.Height != b.Dy() {
-			t.Fatalf("kept bounds %v", kept.Bounds())
+		cfg, err := DecodeConfig(bytes.NewReader(oriented))
+		if err != nil {
+			t.Fatal(err)
 		}
 
-		for y := b.Min.Y; y < b.Max.Y; y++ {
-			for x := b.Min.X; x < b.Max.X; x++ {
-				if kept.At(x, y) != want.At(x, y) {
-					t.Fatalf("packed %v: pixel %d,%d differs", packed, x, y)
+		if h.Orientation != int(o) || h.Width != ow || h.Height != oh || cfg.Width != ow || cfg.Height != oh {
+			t.Fatalf("orientation %d: header %+v, config %dx%d", o, h, cfg.Width, cfg.Height)
+		}
+
+		for _, packed := range []bool{false, true} {
+			img, err := Decode(bytes.NewReader(oriented), Options{PackedRGB: packed})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if img.Bounds() != image.Rect(0, 0, ow, oh) {
+				t.Fatalf("orientation %d: bounds %v", o, img.Bounds())
+			}
+
+			for y := range ph {
+				for x := range pw {
+					dx, dy := o.displayPixel(x, y, pw, ph)
+
+					r0, g0, b0, _ := plain.At(x, y).RGBA()
+					r1, g1, b1, _ := img.At(dx, dy).RGBA()
+
+					if r0 != r1 || g0 != g1 || b0 != b1 {
+						t.Fatalf("orientation %d packed %v: pixel %d,%d is not at %d,%d", o, packed, x, y, dx, dy)
+					}
 				}
 			}
+
+			kept, err := Decode(bytes.NewReader(oriented), Options{PackedRGB: packed, KeepOrientation: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if kept.Bounds() != plain.Bounds() {
+				t.Fatalf("orientation %d kept: bounds %v", o, kept.Bounds())
+			}
+
+			for y := range ph {
+				for x := range pw {
+					r0, g0, b0, _ := plain.At(x, y).RGBA()
+					r1, g1, b1, _ := kept.At(x, y).RGBA()
+
+					if r0 != r1 || g0 != g1 || b0 != b1 {
+						t.Fatalf("orientation %d kept: pixel %d,%d moved", o, x, y)
+					}
+				}
+			}
+		}
+
+		fl, err := DecodeFloat(bytes.NewReader(oriented), Options{KeepOrientation: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if fl.Width != pw || fl.Height != ph {
+			t.Fatalf("orientation %d kept float: %dx%d", o, fl.Width, fl.Height)
 		}
 	}
 }

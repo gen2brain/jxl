@@ -2,9 +2,14 @@ package jxl
 
 import (
 	"bytes"
+	"image"
 	"image/color"
+	"io"
 	"math"
+	"math/rand/v2"
 	"os"
+	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -177,6 +182,18 @@ func TestPreferredColor(t *testing.T) {
 		t.Fatalf("gray with a preference: %v %+v", err, info)
 	}
 
+	// The encoding DecodeHeader gives a gray image works as a preference.
+	grayData := readTestFile(t, "streams/dct_gray.jxl")
+
+	h, err := DecodeHeader(bytes.NewReader(grayData))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := Decode(bytes.NewReader(grayData), Options{PreferredColor: &h.Color}); err != nil {
+		t.Fatalf("gray header encoding as a preference: %v", err)
+	}
+
 	for _, bad := range []ColorEncoding{
 		{},
 		{WantICC: true},
@@ -187,6 +204,133 @@ func TestPreferredColor(t *testing.T) {
 	} {
 		if _, err := Decode(bytes.NewReader(data), Options{PreferredColor: &bad}); err == nil {
 			t.Fatalf("%+v accepted", bad)
+		}
+	}
+}
+
+type countingReader struct {
+	r io.Reader
+	n int
+}
+
+func (c *countingReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.n += n
+
+	return n, err
+}
+
+type zeros struct{}
+
+func (zeros) Read(p []byte) (int, error) {
+	clear(p)
+
+	return len(p), nil
+}
+
+func TestDecodeHeaderStopsEarly(t *testing.T) {
+	rng := rand.New(rand.NewPCG(3, 4))
+
+	garbage := make([]byte, 1<<22)
+	for i := range garbage {
+		garbage[i] = byte(rng.Uint32())
+	}
+
+	for _, tc := range []struct {
+		name  string
+		data  func() io.Reader
+		valid bool
+	}{
+		{"zeros", func() io.Reader { return zeros{} }, false},
+		// Random bits after a signature can make a valid header.
+		{"codestream then garbage", func() io.Reader {
+			return io.MultiReader(bytes.NewReader([]byte{0xff, 0x0a}), bytes.NewReader(garbage), zeros{})
+		}, true},
+		{"container then garbage", func() io.Reader {
+			return io.MultiReader(strings.NewReader(sigContainer+"\x00\x00\x00\x10junk"), bytes.NewReader(garbage), zeros{})
+		}, false},
+	} {
+		c := &countingReader{r: tc.data()}
+
+		if _, err := DecodeHeader(c); err == nil && !tc.valid {
+			t.Fatalf("%s: accepted", tc.name)
+		}
+
+		if c.n > configChunk {
+			t.Fatalf("%s: read %d bytes", tc.name, c.n)
+		}
+
+		c = &countingReader{r: tc.data()}
+
+		if _, err := DecodeConfig(c); err == nil && !tc.valid {
+			t.Fatalf("%s: config accepted", tc.name)
+		}
+
+		if c.n > configChunk {
+			t.Fatalf("%s: config read %d bytes", tc.name, c.n)
+		}
+	}
+}
+
+func TestDecodeHeaderPrefixes(t *testing.T) {
+	for _, name := range []string{"color/jpegli.jxl", "color/prophoto_lossless.jxl", "streams/dct_gray.jxl"} {
+		data := readTestFile(t, name)
+
+		want, err := DecodeHeader(bytes.NewReader(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for n := range len(data) {
+			got, err := DecodeHeader(bytes.NewReader(data[:n]))
+			if err == nil && !reflect.DeepEqual(got, want) {
+				t.Fatalf("%s: %d bytes give %+v", name, n, got)
+			}
+		}
+	}
+}
+
+func TestDecodeHeaderAlphaAndAnimation(t *testing.T) {
+	for _, tc := range []struct {
+		file     string
+		alpha    bool
+		premul   bool
+		animated bool
+		frames   int
+	}{
+		{file: "color/alpha.jxl", alpha: true, frames: 1},
+		{file: "color/alpha_premul.jxl", alpha: true, premul: true, frames: 1},
+		{file: "color/anim.jxl", animated: true, frames: 3},
+	} {
+		data := readTestFile(t, tc.file)
+
+		h, err := DecodeHeader(bytes.NewReader(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if h.HasAlpha != tc.alpha || h.AlphaPremultiplied != tc.premul || h.Animated != tc.animated ||
+			(tc.alpha && h.AlphaBits != 8) || h.Loops != 0 {
+			t.Fatalf("%s: %+v", tc.file, h)
+		}
+
+		all, err := DecodeAll(bytes.NewReader(data), Options{PackedRGB: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if len(all.Image) != tc.frames {
+			t.Fatalf("%s: %d frames", tc.file, len(all.Image))
+		}
+
+		for _, img := range all.Image {
+			if _, ok := img.(*image.NRGBA); tc.alpha && !ok {
+				t.Fatalf("%s: PackedRGB with alpha gives %T", tc.file, img)
+			}
+
+			if _, ok := img.(*RGB); !tc.alpha && !ok {
+				t.Fatalf("%s: PackedRGB gives %T", tc.file, img)
+			}
 		}
 	}
 }

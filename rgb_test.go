@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/color"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -117,5 +118,64 @@ func TestForce16Bit(t *testing.T) {
 		default:
 			t.Fatalf("%s: %T", name, img)
 		}
+	}
+}
+
+func TestForce16BitAlpha(t *testing.T) {
+	for _, name := range []string{"color/alpha.jxl", "color/alpha_premul.jxl"} {
+		data := readTestFile(t, name)
+
+		fl, err := DecodeFloat(bytes.NewReader(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		img, err := Decode(bytes.NewReader(data), Options{Force16Bit: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		m, ok := img.(*image.NRGBA64)
+		if !ok {
+			t.Fatalf("%s: %T", name, img)
+		}
+
+		premul := strings.Contains(name, "premul")
+
+		for i := range fl.Width * fl.Height {
+			px := fl.Frames[0][i*4 : i*4+4]
+
+			k := float32(1)
+			if premul {
+				k = unpremul(px[3])
+			}
+
+			for c := range 4 {
+				want := to16(px[c] * k)
+				if c == 3 {
+					want = to16(px[3])
+				}
+
+				if got := uint16(m.Pix[i*8+c*2])<<8 | uint16(m.Pix[i*8+c*2+1]); got != want {
+					t.Fatalf("%s: pixel %d channel %d is %d, want %d", name, i, c, got, want)
+				}
+			}
+		}
+	}
+}
+
+var _ image.RGBA64Image = (*RGB)(nil)
+
+func TestRGBA64(t *testing.T) {
+	img := NewRGB(image.Rect(0, 0, 2, 2))
+
+	img.SetRGBA64(1, 1, color.RGBA64{0x1234, 0x5678, 0x9abc, 0x8000})
+
+	if c := img.RGBA64At(1, 1); c != (color.RGBA64{0x1212, 0x5656, 0x9a9a, 0xffff}) {
+		t.Fatalf("RGBA64At is %v", c)
+	}
+
+	if c := img.RGBA64At(5, 5); c != (color.RGBA64{}) {
+		t.Fatalf("outside the bounds gives %v", c)
 	}
 }

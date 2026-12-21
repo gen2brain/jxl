@@ -32,7 +32,7 @@ func readContainer(data []byte, partial bool) (*container, error) {
 
 	for pos := 0; pos < len(data); {
 		if len(data)-pos < 8 {
-			return nil, ErrInvalid
+			return nil, c.short(partial)
 		}
 
 		size := uint64(binary.BigEndian.Uint32(data[pos:]))
@@ -41,7 +41,7 @@ func readContainer(data []byte, partial bool) (*container, error) {
 
 		if size == 1 {
 			if len(data)-pos < 16 {
-				return nil, ErrInvalid
+				return nil, c.short(partial)
 			}
 
 			size = binary.BigEndian.Uint64(data[pos+8:])
@@ -56,12 +56,20 @@ func readContainer(data []byte, partial bool) (*container, error) {
 			return nil, ErrInvalid
 		}
 
-		if size > uint64(len(data)-pos) {
+		clipped := size > uint64(len(data)-pos)
+		if clipped {
 			if !partial {
 				return nil, ErrInvalid
 			}
 
 			size = uint64(len(data) - pos)
+		}
+
+		// A box cut short by the end of what was read can fail its checks
+		// for want of more data.
+		invalid := ErrInvalid
+		if clipped {
+			invalid = errNeedMore
 		}
 
 		body := data[pos+header : pos+int(size)]
@@ -73,7 +81,11 @@ func readContainer(data []byte, partial bool) (*container, error) {
 
 		switch boxType {
 		case "ftyp":
-			if seenFtyp || len(body) < 8 || string(body[:4]) != "jxl " {
+			if len(body) < 8 {
+				return nil, invalid
+			}
+
+			if seenFtyp || string(body[:4]) != "jxl " {
 				return nil, ErrInvalid
 			}
 
@@ -93,8 +105,12 @@ func readContainer(data []byte, partial bool) (*container, error) {
 			c.codestream = body
 
 		case "jxlp":
-			if seenJxlc || len(body) < 4 {
+			if seenJxlc {
 				return nil, ErrInvalid
+			}
+
+			if len(body) < 4 {
+				return nil, invalid
 			}
 
 			index := binary.BigEndian.Uint32(body)
@@ -122,7 +138,7 @@ func readContainer(data []byte, partial bool) (*container, error) {
 
 		case "jxll":
 			if len(body) < 1 {
-				return nil, ErrInvalid
+				return nil, invalid
 			}
 
 			c.level = int(body[0])
@@ -136,7 +152,7 @@ func readContainer(data []byte, partial bool) (*container, error) {
 
 		case "brob":
 			if len(body) < 4 {
-				return nil, ErrInvalid
+				return nil, invalid
 			}
 
 			if c.compressed == nil {
@@ -149,7 +165,7 @@ func readContainer(data []byte, partial bool) (*container, error) {
 	}
 
 	if !seenFtyp {
-		return nil, ErrInvalid
+		return nil, c.short(partial)
 	}
 
 	if len(chunks) > 0 {
@@ -181,8 +197,18 @@ func readContainer(data []byte, partial bool) (*container, error) {
 	}
 
 	if c.codestream == nil {
-		return nil, ErrInvalid
+		return nil, c.short(partial)
 	}
 
 	return c, nil
+}
+
+// short is the error for a file that ends early: more data could cure it when
+// only the start of the file was read.
+func (c *container) short(partial bool) error {
+	if partial {
+		return errNeedMore
+	}
+
+	return ErrInvalid
 }

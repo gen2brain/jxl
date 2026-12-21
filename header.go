@@ -68,8 +68,8 @@ const (
 
 // ColorEncoding is a colour encoding as a JPEG XL codestream describes it.
 type ColorEncoding struct {
-	// WantICC means an ICC profile describes the colour space instead, and
-	// every field but Space is zero.
+	// WantICC means an ICC profile describes the colour space instead. Only
+	// Space is set then, every other field is zero and means nothing.
 	WantICC bool
 	Space   ColorSpace
 
@@ -110,7 +110,8 @@ func LinearSRGB() ColorEncoding {
 // Header is the image metadata at the start of a codestream.
 type Header struct {
 	// Width and Height are the dimensions the image displays at, after
-	// Orientation.
+	// Orientation. Orientations 5 to 8 transpose the image, so a decode with
+	// Options.KeepOrientation gives them swapped.
 	Width  int
 	Height int
 	// Orientation is the codestream orientation, 1 to 8 as in Exif.
@@ -125,9 +126,10 @@ type Header struct {
 	AlphaBits          int
 	AlphaPremultiplied bool
 
-	// Loops is the number of times an animation plays, zero for forever.
 	Animated bool
-	Loops    int
+	// Loops is the number of times an animation plays, zero for forever. It
+	// is zero for a still image too.
+	Loops int
 
 	// XYBEncoded means the pixels are coded in XYB and can be rendered in any
 	// colour space; Color then describes the original image.
@@ -187,7 +189,8 @@ func decodeHeader(data []byte) (Header, error) {
 const configChunk = 1 << 12
 
 // readGrowing parses the start of r with parse, reading more of it each time
-// parse fails, until parse succeeds or r is exhausted.
+// parse fails for want of data, until parse succeeds, fails for another
+// reason, or r is exhausted.
 func readGrowing[T any](r io.Reader, parse func([]byte) (T, error)) (T, error) {
 	var buf []byte
 
@@ -199,12 +202,16 @@ func readGrowing[T any](r io.Reader, parse func([]byte) (T, error)) (T, error) {
 		buf = buf[:have+n]
 
 		v, perr := parse(buf)
-		if perr == nil {
-			return v, nil
+		if perr != errNeedMore {
+			return v, perr
+		}
+
+		if err == io.EOF || err == io.ErrUnexpectedEOF {
+			return v, ErrInvalid
 		}
 
 		if err != nil {
-			return v, perr
+			return v, err
 		}
 	}
 }
@@ -317,9 +324,11 @@ func privateEncoding(e *ColorEncoding) (colorEncoding, error) {
 		return c, errPreferredColor
 	}
 
-	switch c.prim = primaries(e.Primaries); c.prim {
-	case prSRGB, prBT2100, prP3:
-	case prCustom:
+	switch c.prim = primaries(e.Primaries); {
+	case c.space == csGray:
+		c.prim = prSRGB
+	case c.prim == prSRGB, c.prim == prBT2100, c.prim == prP3:
+	case c.prim == prCustom:
 		for i := range c.customPrim {
 			xy, ok := toXY(e.PrimariesXY[i])
 			if !ok {

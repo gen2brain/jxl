@@ -54,11 +54,14 @@ type Options struct {
 	// means DefaultMaxFrames; a negative value removes the limit.
 	MaxFrames int
 	// PreferredColor is the colour encoding to render XYB-encoded images
-	// in, for example SRGB(), instead of the one the codestream signals. Its
-	// Space is ignored, the image keeps its own number of channels, and
-	// WantICC must be false. It does not apply to images not XYB encoded,
-	// whose samples are decoded in their own colour space. ColorInfo
-	// reports the encoding the samples are in.
+	// in, for example SRGB(), instead of the one the codestream signals.
+	// WantICC must be false. The image keeps its own number of channels
+	// whatever Space says, but a Gray encoding needs no primaries, and an
+	// RGB image rendered in one uses sRGB primaries. As with a signalled
+	// encoding, a gray image is rendered in linear sRGB when the white point
+	// is not D65. It does not apply to images not XYB encoded, whose samples
+	// are decoded in their own colour space. ColorInfo reports the encoding
+	// the samples are in.
 	PreferredColor *ColorEncoding
 	// PackedRGB makes 8-bit color images without alpha decode to *RGB,
 	// three bytes per pixel, instead of *image.NRGBA.

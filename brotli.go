@@ -177,10 +177,11 @@ type brotliDecoder struct {
 // BrotliDecode decompresses a Brotli stream (RFC 7932), such as the payload of
 // a brob box that follows its four-byte box type. It returns ErrUnsupported
 // rather than produce more than maxSize bytes, or for a stream that uses the
-// large window extension, and ErrInvalid for a malformed stream. A maxSize of
-// zero or less removes the limit.
+// large window extension, and ErrInvalid for a malformed stream. A negative
+// maxSize removes the limit, which leaves the caller open to decompression
+// bombs.
 func BrotliDecode(src []byte, maxSize int) ([]byte, error) {
-	if maxSize <= 0 {
+	if maxSize < 0 {
 		maxSize = math.MaxInt
 	}
 

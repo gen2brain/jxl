@@ -219,8 +219,14 @@ func (m *imageMetadata) read(r *bitReader) {
 	m.modular16Bit = r.bit()
 
 	n := r.u32(dVal(0), dVal(1), dBitsOff(4, 2), dBitsOff(12, 1))
-	if n > 256 || int(n) > r.left() {
+	if n > 256 {
 		r.setErr(ErrInvalid)
+
+		return
+	}
+
+	if int(n) > r.left() {
+		r.truncate()
 
 		return
 	}
