@@ -174,6 +174,33 @@ func (d *decoder) toImage(planes [][]float32) image.Image {
 
 		return img
 
+	case !deep && alpha < 0 && d.opts.PackedRGB:
+		img := NewRGB(rect)
+
+		overRows(d.threads, h, func(y0, y1 int) {
+			buf := scratch()
+
+			for y := y0; y < y1; y++ {
+				c, _ := rows(y, buf)
+				o, step := d.rowLayout(y, w, h, ow)
+
+				if step == 1 {
+					rgb8Row(img.Pix[o*3:][:3*w], c[0], c[1], c[2])
+
+					continue
+				}
+
+				for x := range w {
+					q := img.Pix[(o+x*step)*3:][:3]
+					q[0] = to8(c[0][x])
+					q[1] = to8(c[1][x])
+					q[2] = to8(c[2][x])
+				}
+			}
+		})
+
+		return img
+
 	case !deep:
 		img := image.NewNRGBA(rect)
 

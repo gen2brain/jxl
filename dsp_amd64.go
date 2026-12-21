@@ -79,6 +79,9 @@ func xybSRGB512(x, y, b *float32, n int, k *[29][16]float32)
 func nrgba8AVX2(red, green, blue *float32, dst *uint8, n int)
 
 //go:noescape
+func rgb8AVX2(red, green, blue *float32, dst *uint8, n int)
+
+//go:noescape
 func idct8x8AVX2(data *float32, k *[31][8]float32)
 
 //go:noescape
@@ -95,6 +98,7 @@ func dspInit() {
 	xybSRGBAsm = xybSRGBAVX2
 	gaborishAsm = gaborishAVX2
 	nrgba8Asm = nrgba8AVX2
+	rgb8Asm = rgb8AVX2
 
 	if hasAVX512 {
 		xybSRGB512Asm = xybSRGB512

@@ -687,11 +687,7 @@ func TestApplyEPFKeepsPlanes(t *testing.T) {
 	}
 }
 
-func TestNRGBA8AsmMatchesGo(t *testing.T) {
-	if nrgba8Asm == nil {
-		t.Skip("no nrgba8 kernel on this platform")
-	}
-
+func packerInputs() ([]float32, []float32, []float32) {
 	var vals []float32
 
 	for i := uint64(0); i <= math.MaxUint32; i += 4093 {
@@ -715,9 +711,18 @@ func TestNRGBA8AsmMatchesGo(t *testing.T) {
 	}
 
 	n := len(vals) / 3
-	r, g, b := vals[:n], vals[n:2*n], vals[2*n:]
 
-	for _, w := range []int{n, 8, 13, 7} {
+	return vals[:n], vals[n : 2*n], vals[2*n:]
+}
+
+func TestNRGBA8AsmMatchesGo(t *testing.T) {
+	if nrgba8Asm == nil {
+		t.Skip("no nrgba8 kernel on this platform")
+	}
+
+	r, g, b := packerInputs()
+
+	for _, w := range []int{len(r), 8, 13, 7} {
 		got := make([]uint8, 4*w)
 		nrgba8Row(got, r[:w], g[:w], b[:w])
 
@@ -725,6 +730,31 @@ func TestNRGBA8AsmMatchesGo(t *testing.T) {
 			want := [4]uint8{to8(r[x]), to8(g[x]), to8(b[x]), 255}
 			if [4]uint8(got[x*4:x*4+4]) != want {
 				t.Fatalf("w=%d x=%d (%v %v %v): got %v want %v", w, x, r[x], g[x], b[x], got[x*4:x*4+4], want)
+			}
+		}
+	}
+}
+
+func TestRGB8AsmMatchesGo(t *testing.T) {
+	if rgb8Asm == nil {
+		t.Skip("no rgb8 kernel on this platform")
+	}
+
+	r, g, b := packerInputs()
+
+	for _, w := range []int{len(r), 8, 13, 7, 16, 25} {
+		got := make([]uint8, 3*w+1)
+		got[3*w] = 0xa5
+		rgb8Row(got[:3*w], r[:w], g[:w], b[:w])
+
+		if got[3*w] != 0xa5 {
+			t.Fatalf("w=%d: wrote past the row", w)
+		}
+
+		for x := range w {
+			want := [3]uint8{to8(r[x]), to8(g[x]), to8(b[x])}
+			if [3]uint8(got[x*3:x*3+3]) != want {
+				t.Fatalf("w=%d x=%d (%v %v %v): got %v want %v", w, x, r[x], g[x], b[x], got[x*3:x*3+3], want)
 			}
 		}
 	}

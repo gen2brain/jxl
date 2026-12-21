@@ -59,6 +59,9 @@ type Options struct {
 	// whose samples are decoded in their own colour space. ColorInfo
 	// reports the encoding the samples are in.
 	PreferredColor *ColorEncoding
+	// PackedRGB makes 8-bit color images without alpha decode to *RGB,
+	// three bytes per pixel, instead of *image.NRGBA.
+	PackedRGB bool
 }
 
 func options(opts []Options) Options {
@@ -117,7 +120,8 @@ type Float struct {
 }
 
 // Decode reads a JPEG XL image as *image.NRGBA, or *image.NRGBA64 above 8
-// bits. Grayscale without alpha gives *image.Gray or *image.Gray16.
+// bits. Grayscale without alpha gives *image.Gray or *image.Gray16, and with
+// Options.PackedRGB opaque 8-bit color gives *RGB.
 func Decode(r io.Reader, opts ...Options) (image.Image, error) {
 	img, _, err := DecodeColor(r, opts...)
 

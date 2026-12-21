@@ -75,3 +75,61 @@ loop:
 
 done:
 	RET
+
+DATA rgbShuf<>+0(SB)/8, $0x0a02800901800800
+DATA rgbShuf<>+8(SB)/8, $0x05800c04800b0380
+DATA rgbShuf<>+16(SB)/8, $0x8080018080008080
+DATA rgbShuf<>+24(SB)/8, $0x8004808003808002
+DATA rgbShuf<>+32(SB)/8, $0x800f07800e06800d
+DATA rgbShuf<>+40(SB)/8, $0x8080808080808080
+DATA rgbShuf<>+48(SB)/8, $0x0780800680800580
+DATA rgbShuf<>+56(SB)/8, $0x8080808080808080
+GLOBL rgbShuf<>(SB), RODATA|NOPTR, $64
+
+// func rgb8AVX2(red, green, blue *float32, dst *uint8, n int)
+//
+// Packed 8-bit RGB from three planes, n a multiple of eight.
+TEXT ·rgb8AVX2(SB), NOSPLIT, $0-40
+	MOVQ red+0(FP), SI
+	MOVQ green+8(FP), DI
+	MOVQ blue+16(FP), R8
+	MOVQ dst+24(FP), R9
+	MOVQ n+32(FP), CX
+
+	SHRQ $3, CX
+	JZ   rgbdone
+
+	VXORPS  Y12, Y12, Y12
+	VMOVUPS nrgbaK<>+0(SB), Y13
+	VMOVUPS nrgbaK<>+32(SB), Y14
+	VMOVUPS nrgbaK<>+64(SB), Y15
+	VMOVDQU rgbShuf<>+0(SB), X8
+	VMOVDQU rgbShuf<>+16(SB), X9
+	VMOVDQU rgbShuf<>+32(SB), X10
+	VMOVDQU rgbShuf<>+48(SB), X11
+
+rgbloop:
+	CHAN(SI, X3)
+	CHAN(DI, X4)
+	CHAN(R8, X5)
+	VPUNPCKLQDQ X4, X3, X3
+	VPSHUFB     X8, X3, X6
+	VPSHUFB     X9, X5, X7
+	VPOR        X7, X6, X6
+	VPSHUFB     X10, X3, X1
+	VPSHUFB     X11, X5, X2
+	VPOR        X2, X1, X1
+	VMOVDQU     X6, (R9)
+	VMOVQ       X1, 16(R9)
+
+	ADDQ $32, SI
+	ADDQ $32, DI
+	ADDQ $32, R8
+	ADDQ $24, R9
+	DECQ CX
+	JNZ  rgbloop
+
+	VZEROUPPER
+
+rgbdone:
+	RET

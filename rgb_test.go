@@ -1,0 +1,87 @@
+package jxl
+
+import (
+	"bytes"
+	"image"
+	"image/color"
+	"path/filepath"
+	"testing"
+)
+
+func TestPackedRGBMatchesNRGBA(t *testing.T) {
+	paths, err := filepath.Glob("testdata/*/*.jxl")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	packed := 0
+
+	for _, path := range paths {
+		data := readTestFile(t, path[len("testdata/"):])
+
+		want, err := Decode(bytes.NewReader(data))
+		if err != nil {
+			t.Fatalf("%s: %v", path, err)
+		}
+
+		got, err := Decode(bytes.NewReader(data), Options{PackedRGB: true})
+		if err != nil {
+			t.Fatalf("%s: %v", path, err)
+		}
+
+		nrgba, ok := want.(*image.NRGBA)
+		if !ok || !nrgba.Opaque() {
+			if _, ok := got.(*RGB); ok {
+				t.Fatalf("%s: %T packed", path, want)
+			}
+
+			continue
+		}
+
+		rgb, ok := got.(*RGB)
+		if !ok {
+			t.Fatalf("%s: %T with PackedRGB", path, got)
+		}
+
+		packed++
+
+		if rgb.Bounds() != nrgba.Bounds() || len(rgb.Pix) != 3*len(nrgba.Pix)/4 {
+			t.Fatalf("%s: bounds %v", path, rgb.Bounds())
+		}
+
+		for i := range len(rgb.Pix) / 3 {
+			if [3]uint8(rgb.Pix[i*3:]) != [3]uint8(nrgba.Pix[i*4:]) {
+				t.Fatalf("%s: pixel %d is %v, want %v", path, i, rgb.Pix[i*3:i*3+3], nrgba.Pix[i*4:i*4+4])
+			}
+		}
+	}
+
+	if packed == 0 {
+		t.Fatal("no opaque 8-bit color image in testdata")
+	}
+}
+
+func TestRGBImage(t *testing.T) {
+	img := NewRGB(image.Rect(1, 2, 5, 6))
+
+	img.Set(3, 4, color.NRGBA{200, 100, 50, 255})
+	img.Set(4, 5, color.NRGBA{200, 100, 50, 0})
+	img.Set(9, 9, color.White)
+
+	if c := img.At(3, 4); c != (color.RGBA{200, 100, 50, 255}) {
+		t.Fatalf("At is %v", c)
+	}
+
+	if c := img.RGBAt(4, 5); c != (color.RGBA{0, 0, 0, 255}) {
+		t.Fatalf("transparent set gives %v", c)
+	}
+
+	sub := img.SubImage(image.Rect(3, 4, 10, 10)).(*RGB)
+	if sub.Bounds() != image.Rect(3, 4, 5, 6) || sub.RGBAt(3, 4) != img.RGBAt(3, 4) {
+		t.Fatalf("sub image %v", sub.Bounds())
+	}
+
+	if c := RGBModel.Convert(color.Gray{77}); c != (color.RGBA{77, 77, 77, 255}) {
+		t.Fatalf("model gives %v", c)
+	}
+}
